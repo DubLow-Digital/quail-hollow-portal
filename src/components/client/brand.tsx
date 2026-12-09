@@ -5,6 +5,8 @@ import { cx } from '@/components/ui';
 export const FIRM_LEGAL_NAME = 'Quail Hollow Accounting Services LLC';
 export const OFFICE_PHONE = '352-723-5062';
 export const OFFICE_PHONE_HREF = 'tel:+13527235062';
+export const PRIVACY_URL = 'https://quailhollowaccounting.com/privacy-policy#client-portal';
+export const TERMS_URL = 'https://quailhollowaccounting.com/terms#client-portal';
 
 /** Quail Hollow's real logo files (public/brand). Never redraw or substitute them. */
 export const LOGO_HORIZONTAL = '/brand/logo-horizontal.png';
@@ -56,6 +58,14 @@ export function ClientFooter() {
       <p className="mt-4 text-center font-display text-[0.65rem] tracking-[0.2em] text-brand-600 uppercase">
         {FIRM_LEGAL_NAME} · Ocala, Florida
       </p>
+      <nav aria-label="Legal" className="mt-2 flex justify-center gap-4 text-xs text-neutral-500">
+        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline">
+          Privacy Policy
+        </a>
+        <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className="underline">
+          Terms of Use
+        </a>
+      </nav>
     </footer>
   );
 }

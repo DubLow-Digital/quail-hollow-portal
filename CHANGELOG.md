@@ -12,6 +12,14 @@ effect (for example a typo in a comment) can carry the `no-changelog` label inst
 Operations entries record setup changes outside the code (Vercel settings, Supabase, Microsoft
 Entra) by name only, never their values.
 
+## 2026-12-09
+
+### Added
+
+- **Privacy Policy and Terms links.** The client sign-in page now says that signing in means
+  agreeing to the Terms of Use and Privacy Policy, and every client page footer links to both
+  (the client portal sections of the Quail Hollow website). ([#PR](https://github.com/DubLow-Digital/quail-hollow-portal/pulls))
+
 ## 2026-11-24
 
 ### Added
