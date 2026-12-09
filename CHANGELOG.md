@@ -20,6 +20,12 @@ Entra) by name only, never their values.
   agreeing to the Terms and Conditions and Privacy Policy, and every client page footer links to both
   (the client portal sections of the Quail Hollow website). ([#10](https://github.com/DubLow-Digital/quail-hollow-portal/pull/10))
 
+### Security
+
+- **Next.js security update.** The portal's web framework moves from 16.4.3 to 16.4.6, which
+  closes seven published Next.js security advisories (cache and cookie exposure, image
+  optimization). Nothing changes for Aleida or clients. ([#11](https://github.com/DubLow-Digital/quail-hollow-portal/pull/11))
+
 ## 2026-11-24
 
 ### Added
