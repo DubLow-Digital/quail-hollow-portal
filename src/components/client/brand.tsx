@@ -63,7 +63,7 @@ export function ClientFooter() {
           Privacy Policy
         </a>
         <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className="underline">
-          Terms of Use
+          Terms and Conditions
         </a>
       </nav>
     </footer>

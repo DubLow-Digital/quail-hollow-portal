@@ -76,7 +76,7 @@ export default async function LoginPage({
           <p className="mt-4 text-center text-xs text-neutral-600">
             By signing in you agree to our{' '}
             <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className="underline">
-              Terms of Use
+              Terms and Conditions
             </a>{' '}
             and{' '}
             <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline">
