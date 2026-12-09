@@ -12,6 +12,14 @@ effect (for example a typo in a comment) can carry the `no-changelog` label inst
 Operations entries record setup changes outside the code (Vercel settings, Supabase, Microsoft
 Entra) by name only, never their values.
 
+## 2026-12-09
+
+### Security
+
+- **Next.js security update.** The portal's web framework moves from 16.4.3 to 16.4.6, which
+  closes seven published Next.js security advisories (cache and cookie exposure, image
+  optimization). Nothing changes for Aleida or clients. ([#11](https://github.com/DubLow-Digital/quail-hollow-portal/pull/11))
+
 ## 2026-11-24
 
 ### Added
