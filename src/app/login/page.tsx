@@ -2,7 +2,13 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getClient } from '@/lib/auth/client';
 import { safeNextPath } from '@/lib/auth/routes';
-import { ClientFooter, ClientHeader, NestMark } from '@/components/client/brand';
+import {
+  ClientFooter,
+  ClientHeader,
+  NestMark,
+  PRIVACY_URL,
+  TERMS_URL,
+} from '@/components/client/brand';
 import { Alert } from '@/components/ui';
 import { clientSsoProviders } from '@/lib/env';
 import { ClientSignIn } from './client-sign-in';
@@ -67,6 +73,17 @@ export default async function LoginPage({
               startWithCode={params.setup === '1'}
             />
           </div>
+          <p className="mt-4 text-center text-xs text-neutral-600">
+            By signing in you agree to our{' '}
+            <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className="underline">
+              Terms and Conditions
+            </a>{' '}
+            and{' '}
+            <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline">
+              Privacy Policy
+            </a>
+            .
+          </p>
         </main>
         <ClientFooter />
       </div>

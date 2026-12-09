@@ -14,6 +14,12 @@ Entra) by name only, never their values.
 
 ## 2026-12-09
 
+### Added
+
+- **Privacy Policy and Terms links.** The client sign-in page now says that signing in means
+  agreeing to the Terms and Conditions and Privacy Policy, and every client page footer links to both
+  (the client portal sections of the Quail Hollow website). ([#10](https://github.com/DubLow-Digital/quail-hollow-portal/pull/10))
+
 ### Security
 
 - **Next.js security update.** The portal's web framework moves from 16.4.3 to 16.4.6, which
