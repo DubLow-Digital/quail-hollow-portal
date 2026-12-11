@@ -132,7 +132,7 @@ export function inviteEmail(input: {
     `<p>Hello ${escapeHtml(input.firstName)},</p>
 <p>${intro}</p>${waiting}
 ${button(input.portalUrl, 'Open your secure portal')}
-<p style="font-size:14px;color:#555;"><strong>How to sign in:</strong> if this email address is a Google or Microsoft account, choose <em>Continue with Google</em> or <em>Continue with Microsoft</em>. Otherwise choose <em>First time here?</em>: we email you a code, then you set up a passkey (Face ID, fingerprint or your phone) or a password with an authenticator app.</p>
+<p style="font-size:14px;color:#555;"><strong>How to sign in:</strong> if this email address is a Google or Microsoft account, choose <em>Sign in with Google</em> or <em>Sign in with Microsoft</em>. Otherwise choose <em>First time here?</em>: we email you a code, then you set up a passkey (Face ID, fingerprint or your phone) or a password with an authenticator app.</p>
 <p>Thank you,<br>${FIRM_NAME}</p>`,
   );
   const text = [
@@ -144,7 +144,7 @@ ${button(input.portalUrl, 'Open your secure portal')}
       : '',
     '',
     `Open your portal: ${input.portalUrl}`,
-    'How to sign in: if this email address is a Google or Microsoft account, choose Continue with Google or Continue with Microsoft. Otherwise choose "First time here?": we email you a code, then you set up a passkey or a password with an authenticator app.',
+    'How to sign in: if this email address is a Google or Microsoft account, choose Sign in with Google or Sign in with Microsoft. Otherwise choose "First time here?": we email you a code, then you set up a passkey or a password with an authenticator app.',
     '',
     `Thank you,\n${FIRM_NAME}\nQuestions? Call ${OFFICE_PHONE}.`,
   ]

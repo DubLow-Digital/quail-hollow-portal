@@ -3,11 +3,22 @@ import { redirect } from 'next/navigation';
 import { getAdmin } from '@/lib/auth/admin';
 import { safeNextPath } from '@/lib/auth/routes';
 import { Alert, Card } from '@/components/ui';
-import { BrandLogo } from '@/components/client/brand';
+import {
+  BrandFooterLinks,
+  BrandLogo,
+  OFFICE_PHONE,
+  OFFICE_PHONE_HREF,
+  WEBSITE_URL,
+} from '@/components/client/brand';
 import { adminEmailLoginEnabled } from '@/lib/env';
 import { LoginForm } from '@/app/login/login-form';
+import { MicrosoftSignInButton } from './microsoft-sign-in-button';
 
-export const metadata: Metadata = { title: 'Admin sign in' };
+export const metadata: Metadata = {
+  title: 'Staff sign in',
+  description: 'Staff sign-in for the Quail Hollow Accounting client portal.',
+  robots: { index: false, follow: false },
+};
 
 const ERRORS: Record<string, string> = {
   denied: 'That Microsoft account is not allowed to use the admin area.',
@@ -25,7 +36,6 @@ export default async function AdminSignInPage({
   if (admin) redirect('/admin');
 
   const next = safeNextPath(params.next ?? null);
-  const href = `/api/auth/signin/microsoft${next ? `?next=${encodeURIComponent(next)}` : ''}`;
   const codeLogin = adminEmailLoginEnabled();
 
   return (
@@ -35,7 +45,23 @@ export default async function AdminSignInPage({
           <BrandLogo size="sm" />
           <h1 className="mt-5 font-serif text-2xl font-semibold text-brand-900">Admin sign in</h1>
           <p className="mt-2 text-sm text-neutral-600">
-            Use your Quail Hollow Microsoft account. Only approved staff can sign in.
+            Staff sign-in for the Quail Hollow Accounting client portal. Use your Quail Hollow
+            Microsoft account; only approved staff can sign in.
+          </p>
+          <p className="mt-2 text-sm text-neutral-600">
+            Are you a client?{' '}
+            <a href="/login" className="font-medium text-brand-700 underline">
+              Sign in to the client portal
+            </a>{' '}
+            or call{' '}
+            <a href={OFFICE_PHONE_HREF} className="font-medium text-brand-700 underline">
+              {OFFICE_PHONE}
+            </a>
+            . Firm website:{' '}
+            <a href={WEBSITE_URL} className="font-medium text-brand-700 underline">
+              quailhollowaccounting.com
+            </a>
+            .
           </p>
         </div>
         {params.error && ERRORS[params.error] ? (
@@ -45,19 +71,7 @@ export default async function AdminSignInPage({
           <Alert tone="warning">Your session ended. Please sign in again.</Alert>
         ) : null}
         {params.signedout ? <Alert tone="success">You are signed out.</Alert> : null}
-        {/* A plain link (GET), so the redirect to Microsoft is not limited by form-action CSP. */}
-        <a
-          href={href}
-          className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl bg-brand-700 px-4 text-base font-medium text-white hover:bg-brand-800"
-        >
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 21 21">
-            <rect x="1" y="1" width="9" height="9" fill="#f25022" />
-            <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-            <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
-            <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-          </svg>
-          Sign in with Microsoft
-        </a>
+        <MicrosoftSignInButton next={next} />
         {codeLogin ? (
           <div className="space-y-4 border-t border-neutral-100 pt-5">
             <div>
@@ -74,6 +88,9 @@ export default async function AdminSignInPage({
           </div>
         ) : null}
       </Card>
+      <footer className="pt-6">
+        <BrandFooterLinks />
+      </footer>
     </main>
   );
 }
