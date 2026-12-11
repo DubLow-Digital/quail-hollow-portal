@@ -378,7 +378,7 @@ test('the main contact adds an office manager, who signs in with Google and sees
   });
   olivia = await (await phoneContext(browser)).newPage();
   await olivia.goto('/login');
-  await olivia.getByRole('link', { name: 'Continue with Google' }).click();
+  await olivia.getByRole('button', { name: 'Sign in with Google' }).click();
   await expectSignedInAt(olivia, '/');
   const hrefs = await olivia
     .locator('a[href^="/request/"]')
@@ -405,16 +405,16 @@ test('Google or Microsoft sign-in is refused for an email that is not approved o
     xms_edov: true,
   });
   await page.goto('/login');
-  await page.getByRole('link', { name: 'Continue with Microsoft' }).click();
+  await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
   await page.waitForURL(/\/login\?sso=no_match/);
   await expect(page.getByText('is not on our list of people who can sign in')).toBeVisible();
 
   // A work account whose email domain Microsoft has not verified, even for an approved email.
   await setSsoIdentity('microsoft', { email: SAM.email, tid: WORK_TENANT, xms_edov: false });
-  await page.getByRole('link', { name: 'Continue with Microsoft' }).click();
+  await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
   await page.waitForURL(/\/login\?sso=unverified/);
   await setSsoIdentity('google', { email: SAM.email, email_verified: false });
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.waitForURL(/\/login\?sso=unverified/);
   await page.goto('/');
   await page.waitForURL((u) => u.pathname === '/login');
@@ -609,7 +609,7 @@ test('Aleida removes the office manager, who is signed out and cannot sign in ag
   await olivia.goto('/');
   await olivia.waitForURL((u) => u.pathname === '/login');
   await setSsoIdentity('google', { email: OLIVIA.email, email_verified: true });
-  await olivia.getByRole('link', { name: 'Continue with Google' }).click();
+  await olivia.getByRole('button', { name: 'Sign in with Google' }).click();
   await olivia.waitForURL(/\/login\?sso=no_match/);
 });
 
