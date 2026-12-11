@@ -2,8 +2,9 @@
 
 Clients, and the people they approve, sign in with one of:
 
-- **Continue with Google** or **Continue with Microsoft**: their own account. Only a verified
-  email that belongs to an approved user is accepted.
+- **Sign in with Google** or **Sign in with Microsoft**: their own account. Only a verified
+  email that belongs to an approved user is accepted. The button starts sign-in with a POST
+  from the sign-in page; a plain visit to the start address only shows the sign-in page.
 - **Sign in with a passkey**: Face ID, a fingerprint, Windows Hello or their phone.
 - **Email and password, then a code from an authenticator app.**
 
@@ -27,12 +28,10 @@ In the Supabase dashboard for the portal project:
 1. **Authentication → Multi-Factor**: authenticator apps (TOTP) **enabled** (the default).
 2. **Authentication → Passkeys** (or Sign In / Providers → Passkeys): **enable passkeys**.
 3. Passkey (WebAuthn) relying party:
-   - **Relying party ID**: the portal's host name only, for example
-     `quail-hollow-portal.vercel.app` today, or `secure.quailhollowaccounting.com` once the domain
-     is decided. Passkeys are tied to this name, so set it to the final domain before clients
-     create passkeys if possible.
-   - **Allowed origins**: `https://` plus the same host, for example
-     `https://quail-hollow-portal.vercel.app`.
+   - **Relying party ID**: `quailhollowaccounting.com` (the firm's domain, which covers the
+     portal at `portal.quailhollowaccounting.com`). Passkeys are tied to this name.
+   - **Allowed origins**: `https://portal.quailhollowaccounting.com`. The old
+     `quail-hollow-portal.vercel.app` address now redirects to the portal domain.
    - **Display name**: `Quail Hollow Accounting`.
 4. **Authentication → Providers → Email**: leave email sign-in on (it carries the setup and
    recovery codes). Public sign-up stays off.
