@@ -413,6 +413,9 @@ test('Google or Microsoft sign-in is refused for an email that is not approved o
   await setSsoIdentity('microsoft', { email: SAM.email, tid: WORK_TENANT, xms_edov: false });
   await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
   await page.waitForURL(/\/login\?sso=unverified/);
+  // Start from a clean /login so the next wait sees the Google round trip finish (the
+  // button navigates only after its POST returns, and the URL already says unverified).
+  await page.goto('/login');
   await setSsoIdentity('google', { email: SAM.email, email_verified: false });
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.waitForURL(/\/login\?sso=unverified/);
