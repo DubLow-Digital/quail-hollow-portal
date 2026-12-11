@@ -5,8 +5,14 @@ import { cx } from '@/components/ui';
 export const FIRM_LEGAL_NAME = 'Quail Hollow Accounting Services LLC';
 export const OFFICE_PHONE = '352-723-5062';
 export const OFFICE_PHONE_HREF = 'tel:+13527235062';
+export const WEBSITE_URL = 'https://quailhollowaccounting.com';
 export const PRIVACY_URL = 'https://quailhollowaccounting.com/privacy-policy#client-portal';
 export const TERMS_URL = 'https://quailhollowaccounting.com/terms#client-portal';
+/** The portal's one public address; quail-hollow-portal.vercel.app redirects here. */
+export const PORTAL_ORIGIN = 'https://portal.quailhollowaccounting.com';
+export const PORTAL_NAME = 'Quail Hollow Accounting Client Portal';
+export const PORTAL_DESCRIPTION =
+  'Secure client portal for Quail Hollow Accounting clients to share documents and answer questions.';
 
 /** Quail Hollow's real logo files (public/brand). Never redraw or substitute them. */
 export const LOGO_HORIZONTAL = '/brand/logo-horizontal.png';
@@ -55,10 +61,25 @@ export function ClientFooter() {
           Please never email tax documents.
         </p>
       </div>
+      <BrandFooterLinks />
+    </footer>
+  );
+}
+
+/** Firm name, website and the legal links, at the foot of every page. */
+export function BrandFooterLinks() {
+  return (
+    <>
       <p className="mt-4 text-center font-display text-[0.65rem] tracking-[0.2em] text-brand-600 uppercase">
         {FIRM_LEGAL_NAME} · Ocala, Florida
       </p>
-      <nav aria-label="Legal" className="mt-2 flex justify-center gap-4 text-xs text-neutral-500">
+      <nav
+        aria-label="Quail Hollow Accounting"
+        className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-neutral-500"
+      >
+        <a href={WEBSITE_URL} className="underline">
+          quailhollowaccounting.com
+        </a>
         <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline">
           Privacy Policy
         </a>
@@ -66,6 +87,6 @@ export function ClientFooter() {
           Terms and Conditions
         </a>
       </nav>
-    </footer>
+    </>
   );
 }

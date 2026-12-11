@@ -63,7 +63,9 @@ export async function proxy(request: NextRequest) {
   }
 
   const isApi = pathname.startsWith('/api/');
-  const isPageGet = !isApi && request.method === 'GET';
+  // HEAD is a page load too (crawlers and link checkers use it), so a signed-out
+  // HEAD gets the same redirect to the sign-in page as a browser, not a JSON 401.
+  const isPageGet = !isApi && (request.method === 'GET' || request.method === 'HEAD');
 
   if (area === 'admin') {
     const check = checkAdminSession(secret, request.cookies.get(ADMIN_SESSION_COOKIE)?.value);
