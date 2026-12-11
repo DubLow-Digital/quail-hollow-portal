@@ -1,7 +1,7 @@
 # Change log
 
 Every change to the Quail Hollow client portal, newest first. `main` deploys to production
-(https://quail-hollow-portal.vercel.app) on merge, so each dated section is what went live that
+(https://portal.quailhollowaccounting.com) on merge, so each dated section is what went live that
 day.
 
 **How to add an entry:** every pull request adds a line under today's date (create the heading
@@ -11,6 +11,27 @@ link. CI fails a pull request that does not touch this file; a pull request with
 effect (for example a typo in a comment) can carry the `no-changelog` label instead.
 Operations entries record setup changes outside the code (Vercel settings, Supabase, Microsoft
 Entra) by name only, never their values.
+
+## 2026-12-11
+
+### Security
+
+- **Sign-in no longer looks like a phishing page to Google.** Google Safe Browsing flagged the
+  portal because a public web address sent visitors straight to Microsoft's sign-in page. The
+  Google and Microsoft buttons now start sign-in only when pressed on the portal's own sign-in
+  pages; opening that address directly shows the Quail Hollow sign-in page instead. Search
+  engines are told to stay away from sign-in and system addresses. Nothing changes in how
+  clients or Aleida sign in. ([#12](https://github.com/DubLow-Digital/quail-hollow-portal/pull/12))
+
+### Changed
+
+- **Sign-in pages say clearly whose portal this is.** The client and staff sign-in pages now show
+  the firm name, a one-line description of the portal, a link to quailhollowaccounting.com, the
+  office phone number and Privacy Policy and Terms links. The buttons read "Sign in with Google"
+  and "Sign in with Microsoft", with a note that you'll be sent there to sign in securely. Links
+  shared in texts or chats now preview as "Quail Hollow Accounting Client Portal". ([#12](https://github.com/DubLow-Digital/quail-hollow-portal/pull/12))
+- **One web address.** The old quail-hollow-portal.vercel.app address now forwards to
+  portal.quailhollowaccounting.com. ([#12](https://github.com/DubLow-Digital/quail-hollow-portal/pull/12))
 
 ## 2026-12-09
 
