@@ -16,19 +16,23 @@ Microsoft work account.
 
 ## 2. Where customer information lives
 
-| Data                                                                          | Where                                     | Notes                                                                                      |
-| ----------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Uploaded documents (IDs, W-2s, returns, statements)                           | Quail Hollow's SharePoint (Microsoft 365) | Never stored on the portal's servers or database. Encrypted at rest by Microsoft.          |
-| Client profile: name, email, phone, entity types, folder link                 | Supabase Postgres (US East)               | Encrypted at rest (AES-256) and in transit. No SSNs, account numbers or document contents. |
-| Request records: document type, tax year, business name, notes, status, dates | Supabase Postgres                         | Staff are told not to put SSNs or account numbers in notes.                                |
-| Upload records: final filename, size, type, page count, SharePoint item ID    | Supabase Postgres                         | Metadata only.                                                                             |
-| Audit log: who did what, when, IP address, browser type                       | Supabase Postgres                         | IDs and event types only; append-only.                                                     |
-| Sign-in codes                                                                 | Supabase Auth                             | Expire after 10 minutes; single use.                                                       |
-| Approved users: name, email, role, last sign-in time and method               | Supabase Postgres                         | Visible to the same client's approved users (not to other clients).                        |
-| Passwords, authenticator keys, passkey public keys                            | Supabase Auth                             | Passwords hashed (bcrypt). Passkeys store only a public key. Never in portal tables.       |
-| Links to the client's Notion record and Lead Alchemist contact (IDs only)     | Supabase Postgres                         | Admin-only columns; clients cannot read them.                                              |
-| Client name, email, phone, client type and portal status (copies)             | Notion CRM and Lead Alchemist             | Sent through the quail-hollow-sync service. No documents, SSNs, notes or upload details.   |
-| Secrets (API keys, app credentials)                                           | Vercel encrypted environment variables    | Never in source code.                                                                      |
+| Data                                                                          | Where                                     | Notes                                                                                        |
+| ----------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Uploaded documents (IDs, W-2s, returns, statements)                           | Quail Hollow's SharePoint (Microsoft 365) | Never stored on the portal's servers or database. Encrypted at rest by Microsoft.            |
+| Client profile: name, email, phone, entity types, folder link                 | Supabase Postgres (US East)               | Encrypted at rest (AES-256) and in transit. No SSNs, account numbers or document contents.   |
+| Request records: document type, tax year, business name, notes, status, dates | Supabase Postgres                         | Staff are told not to put SSNs or account numbers in notes.                                  |
+| Upload records: final filename, size, type, page count, SharePoint item ID    | Supabase Postgres                         | Metadata only.                                                                               |
+| Audit log: who did what, when, IP address, browser type                       | Supabase Postgres                         | IDs and event types only; append-only.                                                       |
+| Sign-in codes                                                                 | Supabase Auth                             | Expire after 10 minutes; single use.                                                         |
+| Approved users: name, email, role, last sign-in time and method               | Supabase Postgres                         | Visible to the same client's approved users (not to other clients).                          |
+| Passwords, authenticator keys, passkey public keys                            | Supabase Auth                             | Passwords hashed (bcrypt). Passkeys store only a public key. Never in portal tables.         |
+| Links to the client's Notion record and Lead Alchemist contact (IDs only)     | Supabase Postgres                         | Admin-only columns; clients cannot read them.                                                |
+| Client name, email, phone, client type and portal status (copies)             | Notion CRM and Lead Alchemist             | Sent through the quail-hollow-sync service. No documents, SSNs, notes or upload details.     |
+| Form questions (for example the Dependent Card)                               | Supabase Postgres                         | The questions only, no answers.                                                              |
+| Rows Quail Hollow fills in before sending a form (check #, date, amount)      | Supabase Postgres                         | Admin and server only; clients cannot read the column. Removed when Aleida accepts the form. |
+| Form drafts (answers saved so a client can finish later)                      | Supabase Postgres                         | Never SSNs or answers marked Protected. Server only. Removed on accept or cancel.            |
+| Submitted forms, SSNs included                                                | Quail Hollow's SharePoint                 | Built as a PDF in the client's browser and sent like any upload. Never on our servers.       |
+| Secrets (API keys, app credentials)                                           | Vercel encrypted environment variables    | Never in source code.                                                                        |
 
 ## 3. How files travel
 
@@ -45,6 +49,15 @@ Microsoft work account.
 
 Photos are re-encoded in the browser before upload, which strips hidden metadata such as GPS
 location from phone pictures.
+
+**Forms** (for example the Dependent Card and the Check Register) use the same path. The client
+types the answers in the browser, the browser turns them into one PDF and sends it to SharePoint
+exactly as above. Social Security numbers and answers Aleida marks Protected are typed, checked
+(entered twice) and masked in the browser only: they are never saved in a draft, sent to the
+portal's server, stored in the database, written to logs or put in an email. Other answers are
+saved as a draft so the client can finish later; the browser removes SSNs and protected answers
+before saving and the server removes them again. Drafts are deleted when Aleida accepts the form.
+A submitted form is locked until Aleida asks for a redo; the client then re-enters any SSNs.
 
 ## 4. Access control
 

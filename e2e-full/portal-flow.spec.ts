@@ -750,8 +750,253 @@ test('a client whose first invoice went out is added, filed and invited automati
   );
 });
 
+// Forms: Aleida builds one in admin and sends it with rows pasted from Excel; the client fills
+// it in on a computer. SSNs are typed in the browser only and never stored by the portal.
+const FRAN = { first: 'Fran', last: 'Form', email: `fran.form.${RUN}@example.com` };
+const FRAN_PASSWORD = `green kettle garden gate ${RUN}`;
+const CHECKS_FORM = `Petty Cash Checks ${RUN}`;
+// An obviously fake number that passes the format rules.
+const FAKE_SSN = '123-45-6789';
+const forms: { client?: string; checks?: string; dependents?: string } = {};
+let fran: Page;
+
+async function draftOf(requestId: string): Promise<string | null> {
+  const rows = await adminRest<{ data: unknown }[]>(
+    `form_drafts?select=data&request_id=eq.${requestId}`,
+  );
+  return rows[0] ? JSON.stringify(rows[0].data) : null;
+}
+
+test('Aleida builds a form, previews it and sends it with rows pasted from Excel', async () => {
+  await admin.goto('/admin/document-types/new');
+  await admin.getByRole('radio', { name: /^Form/ }).check();
+  await admin.getByLabel('Name (shown to clients)').fill(CHECKS_FORM);
+  await admin.getByLabel('Filename slug').fill('PettyCash');
+  await admin.getByLabel('Target subfolder').fill('Bookkeeping');
+  await admin.getByRole('button', { name: 'Start from Check register' }).click();
+  await expect(admin.getByText('The form is ready to save.')).toBeVisible();
+
+  // Preview as client: sample rows from the office, nothing saved or sent.
+  await admin.getByRole('tab', { name: 'Preview as client' }).click();
+  await expect(admin.getByText('Preview: this is what the client sees.')).toBeVisible();
+  await expect(admin.getByText('0 of 3 done')).toBeVisible();
+  await admin.getByRole('tab', { name: 'Questions' }).click();
+
+  await admin.getByRole('button', { name: 'Save document type' }).click();
+  await admin.waitForURL(/\/admin\/document-types\?saved=1/);
+  const listed = admin.locator('li', { hasText: CHECKS_FORM }).first();
+  await expect(listed.getByText('Form', { exact: true })).toBeVisible();
+  await expect(admin.locator('li', { hasText: 'Dependent Card' }).first()).toBeVisible();
+
+  // A new client, then both forms: the check rows are pasted from Excel with a header row.
+  forms.client = await addClient(FRAN);
+  await admin.getByLabel(CHECKS_FORM).check();
+  await admin.getByLabel('Dependent Card').check();
+  await admin
+    .getByLabel(/^Paste from Excel/)
+    .fill('Check #\tDate\tAmount\n1001\t1/5/2026\t$45.10\n1002\t1/9/2026\t120\n');
+  await expect(admin.getByText('2 rows ready (matched by the header row).')).toBeVisible();
+  await admin.getByLabel('Email the client that documents are requested').uncheck();
+  await admin.getByRole('button', { name: /^Request 2 documents/ }).click();
+  await expect.poll(async () => (await requestIds(forms.client!)).length).toBe(2);
+
+  const reqs = await requestIds(forms.client);
+  forms.checks = reqs.find((r) => r.document_types.slug_for_filename === 'PettyCash')!.id;
+  forms.dependents = reqs.find((r) => r.document_types.slug_for_filename === 'Dependents')!.id;
+  const [checks] = await adminRest<{ form_prefill: unknown }[]>(
+    `document_requests?select=form_prefill&id=eq.${forms.checks}`,
+  );
+  expect(checks!.form_prefill).toEqual({
+    checks: [
+      { check_number: '1001', date: '2026-01-05', amount: '45.10' },
+      { check_number: '1002', date: '2026-01-09', amount: '120.00' },
+    ],
+  });
+});
+
+test('the client fills in the check register, with drafts saved as they go', async ({
+  browser,
+}) => {
+  fran = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  // Leaving with typed answers asks first; these tests always continue.
+  fran.on('dialog', (d) => void d.accept());
+  codes.push(await startClientSetup(fran, FRAN.email));
+  await setUpPasswordAndAuthenticator(fran, FRAN_PASSWORD);
+  await expectSignedInAt(fran, '/');
+  await expect(fran.locator(`a[href="/request/${forms.checks}"]`)).toContainText(
+    'Fill in this form',
+  );
+
+  await fran.goto(`/request/${forms.checks}`);
+  await expect(fran.getByText('Check # 1001 · Date 01/05/2026 · Amount $45.10')).toBeVisible();
+  await expect(fran.getByText('0 of 2 done')).toBeVisible();
+  // Only the office's rows: the client cannot add checks of their own.
+  await expect(fran.getByRole('button', { name: '+ Add a row' })).toHaveCount(0);
+  await fran.locator('#f-checks-0-paid_to').fill('Sample Office Supply Co.');
+  await fran.locator('#f-checks-0-purpose').fill('Printer paper');
+  await expect(fran.getByText('1 of 2 done')).toBeVisible();
+  await expect.poll(() => draftOf(forms.checks!), { timeout: 30_000 }).toContain('Printer paper');
+
+  // Coming back later: the draft is still there and the office values cannot change.
+  await fran.reload();
+  await expect(fran.locator('#f-checks-0-purpose')).toHaveValue('Printer paper');
+  await expect(fran.locator('#f-checks-0-check_number')).toHaveCount(0);
+  await fran.locator('#f-checks-1-paid_to').fill('Sample Hardware');
+  await fran.locator('#f-checks-1-purpose').fill('Shelf brackets');
+  await fran.getByRole('button', { name: 'Review and submit' }).click();
+  await expect(fran.getByRole('heading', { name: 'Check your answers' })).toBeVisible();
+  await fran.getByRole('button', { name: 'Submit to Quail Hollow' }).click();
+  await expect(fran.getByText('We received your form. It is locked now')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(fran.getByRole('button', { name: 'Review and submit' })).toHaveCount(0);
+
+  const pdf = (await mockFiles()).find(
+    (f) => f.path === `Clients/Form, Fran/Bookkeeping/FForm_PettyCash_${firmDate()}.pdf`,
+  );
+  expect(pdf).toBeTruthy();
+  expect((await PDFDocument.load(await mockContent(pdf!.id))).getPageCount()).toBeGreaterThan(0);
+
+  // Once submitted, a form cannot be sent again until Aleida reopens it.
+  const again = await fran.request.post('/api/uploads/start', {
+    headers: { origin: new URL(fran.url()).origin },
+    data: {
+      requestId: forms.checks,
+      mime: 'application/pdf',
+      size: 1000,
+      pageCount: 1,
+      captureMethod: 'form',
+    },
+  });
+  expect(again.status()).toBe(409);
+});
+
+test('the Dependent Card never saves an SSN, is locked once submitted and reopens for a redo', async () => {
+  const origin = new URL(fran.url()).origin;
+  // A form only takes a PDF built from its answers, not a photo or a file.
+  const wrongWay = await fran.request.post('/api/uploads/start', {
+    headers: { origin },
+    data: {
+      requestId: forms.dependents,
+      mime: 'application/pdf',
+      size: 1000,
+      pageCount: 1,
+      captureMethod: 'file',
+    },
+  });
+  expect(wrongWay.status()).toBe(400);
+
+  // Even a draft sent straight to the server with an SSN in it is stored without it.
+  const direct = await fran.request.post('/api/forms/draft', {
+    headers: { origin },
+    data: {
+      requestId: forms.dependents,
+      data: { dependents: [{ first_name: 'Robin', ssn: FAKE_SSN }] },
+    },
+  });
+  expect(direct.status()).toBe(200);
+  expect(await draftOf(forms.dependents!)).toBe('{"dependents":[{"first_name":"Robin"}]}');
+
+  await fran.goto(`/request/${forms.dependents}`);
+  await expect(fran.locator('#f-dependents-0-first_name')).toHaveValue('Robin');
+  await fran.locator('#f-dependents-0-last_name').fill('Form');
+  await fran.locator('#f-dependents-0-date_of_birth').fill('2015-04-01');
+  await fran.locator('#f-dependents-0-ssn').fill(FAKE_SSN);
+  await expect(fran.locator('#f-dependents-0-ssn')).toHaveAttribute('type', 'password');
+  await fran.locator('#f-dependents-0-ssn-confirm').fill(FAKE_SSN);
+  await fran.locator('#f-dependents-0-relationship').selectOption('Daughter');
+  await expect.poll(() => draftOf(forms.dependents!), { timeout: 30_000 }).toContain('Daughter');
+  const draft = (await draftOf(forms.dependents!))!;
+  expect(draft).not.toContain('6789');
+  expect(draft).not.toContain('ssn');
+
+  await fran.getByLabel(/The information above is true/).check();
+  await fran.getByRole('button', { name: 'Review and submit' }).click();
+  await expect(fran.getByText('***-**-6789')).toBeVisible();
+  await expect(fran.getByText(FAKE_SSN)).toHaveCount(0);
+  await fran.getByRole('button', { name: 'Submit to Quail Hollow' }).click();
+  await expect(fran.getByText('We received your form. It is locked now')).toBeVisible({
+    timeout: 60_000,
+  });
+  const pattern = new RegExp(
+    `^Clients/Form, Fran/Dependents/FForm_Dependents_\\d{4}_${firmDate()}( 1)?\\.pdf$`,
+  );
+  const sent = (await mockFiles()).filter((f) => pattern.test(f.path));
+  expect(sent).toHaveLength(1);
+  expect((await PDFDocument.load(await mockContent(sent[0]!.id))).getPageCount()).toBe(1);
+
+  // Aleida asks for a fix: the form reopens with the saved answers; the SSN is typed again.
+  await admin.goto(`/admin/clients/${forms.client}`);
+  const item = admin.locator('li', { hasText: 'Dependent Card' }).first();
+  await item.getByRole('button', { name: 'Needs redo' }).click();
+  await item.getByLabel('What should the client fix?').fill('Please add your second dependent.');
+  await item.getByLabel('Email the client').uncheck();
+  await item.getByRole('button', { name: 'Send back for redo' }).click();
+  await expect(admin.getByText('Redo: Please add your second dependent.')).toBeVisible();
+
+  await fran.reload();
+  await expect(fran.getByText('Please check this form and submit it again')).toBeVisible();
+  await expect(
+    fran.getByText('Social Security numbers and protected answers need to be entered again'),
+  ).toBeVisible();
+  await expect(fran.locator('#f-dependents-0-first_name')).toHaveValue('Robin');
+  await expect(fran.locator('#f-dependents-0-relationship')).toHaveValue('Daughter');
+  await expect(fran.locator('#f-dependents-0-ssn')).toHaveValue('');
+  await fran.getByRole('button', { name: '+ Add another dependent' }).click();
+  await fran.locator('#f-dependents-1-first_name').fill('Robbie');
+  await fran.locator('#f-dependents-1-last_name').fill('Form');
+  await fran.locator('#f-dependents-1-date_of_birth').fill('2018-09-15');
+  // Submitting without the SSNs points at what is missing.
+  await fran.getByRole('button', { name: 'Review and submit' }).click();
+  await expect(fran.getByText('Some answers need attention.')).toBeVisible();
+  for (const i of [0, 1]) {
+    await fran.locator(`#f-dependents-${i}-ssn`).fill(FAKE_SSN);
+    await fran.locator(`#f-dependents-${i}-ssn-confirm`).fill(FAKE_SSN);
+  }
+  await fran.getByRole('button', { name: 'Review and submit' }).click();
+  await fran.getByRole('button', { name: 'Submit to Quail Hollow' }).click();
+  await expect(fran.getByText('We received your form. It is locked now')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect
+    .poll(async () => (await mockFiles()).filter((f) => pattern.test(f.path)).length)
+    .toBe(2);
+  expect(await draftOf(forms.dependents!)).not.toContain('6789');
+});
+
+test('accepting a form clears the office rows and the draft; the audit log holds IDs only', async () => {
+  await admin.goto(`/admin/clients/${forms.client}`);
+  const item = admin.locator('li', { hasText: CHECKS_FORM }).first();
+  await item.getByRole('button', { name: 'Accept' }).click();
+  await expect(item.getByText('Accepted', { exact: true })).toBeVisible();
+  // Its rows are gone, so it cannot be reopened; Aleida requests it again instead.
+  await expect(item.getByRole('button', { name: 'Needs redo' })).toHaveCount(0);
+
+  const [req] = await adminRest<{ status: string; form_prefill: unknown }[]>(
+    `document_requests?select=status,form_prefill&id=eq.${forms.checks}`,
+  );
+  expect(req).toEqual({ status: 'accepted', form_prefill: null });
+  expect(await draftOf(forms.checks!)).toBeNull();
+
+  const audit = await adminRest<{ action: string; target_id: string; metadata: unknown }[]>(
+    `audit_log?select=action,target_id,metadata&action=eq.form.draft_saved&order=id.desc&limit=50`,
+  );
+  expect(audit.map((a) => a.target_id)).toEqual(
+    expect.arrayContaining([forms.checks, forms.dependents]),
+  );
+  const text = JSON.stringify(audit);
+  for (const answer of ['Robin', 'Printer paper', '6789']) expect(text).not.toContain(answer);
+});
+
 test('no file bytes, sign-in codes or upload links are stored', async () => {
-  const tables = ['audit_log', 'uploads', 'document_requests', 'clients', 'client_users'];
+  const tables = [
+    'audit_log',
+    'uploads',
+    'document_requests',
+    'clients',
+    'client_users',
+    'form_drafts',
+  ];
   const dump = JSON.stringify(
     await Promise.all(tables.map((t) => adminRest<unknown[]>(`${t}?select=*&limit=1000`))),
   );
@@ -761,6 +1006,9 @@ test('no file bytes, sign-in codes or upload links are stored', async () => {
   // Nor the authenticator key or a password.
   expect(dump).not.toContain(toddSecret);
   expect(dump).not.toContain(TODD_PASSWORD);
+  // Nor a Social Security number typed into a form (only the PDF in SharePoint has it).
+  expect(dump).not.toContain(FAKE_SSN);
+  expect(dump).not.toContain('"123456789"');
   const uploads = await adminRest<
     { size_bytes: number; sharepoint_item_id: string; status: string }[]
   >(`uploads?select=size_bytes,sharepoint_item_id,status&client_id=eq.${ids.todd}`);

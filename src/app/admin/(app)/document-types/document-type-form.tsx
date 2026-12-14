@@ -4,7 +4,10 @@ import { useActionState, useMemo, useState } from 'react';
 import type { ActionState } from '@/lib/actions';
 import { MIME_LABELS, SUPPORTED_MIME_TYPES } from '@/lib/files/types';
 import { DEFAULT_NAMING_TEMPLATE, buildFilename } from '@/lib/naming/filename';
-import { Field, Input, Textarea } from '@/components/ui';
+import { Field, Input, Textarea, cx } from '@/components/ui';
+import type { Json } from '@/lib/db/types';
+import { parseFormSchema } from '@/lib/forms/schema';
+import { FormBuilder } from './form-builder';
 import { SubmitButton } from '@/components/submit-button';
 import { ActionMessage } from '@/components/action-forms';
 
@@ -21,6 +24,8 @@ export interface DocumentTypeValues {
   requires_front_back?: boolean;
   active?: boolean;
   sort_order?: number;
+  kind?: 'upload' | 'form';
+  form_schema?: Json | null;
 }
 
 export function DocumentTypeForm({
@@ -35,6 +40,13 @@ export function DocumentTypeForm({
   const [template, setTemplate] = useState(values.naming_template ?? DEFAULT_NAMING_TEMPLATE);
   const [slug, setSlug] = useState(values.slug_for_filename ?? '');
   const [requiresYear, setRequiresYear] = useState(values.requires_year ?? false);
+  const [kind, setKind] = useState<'upload' | 'form'>(values.kind ?? 'upload');
+  const [name, setName] = useState(values.name ?? '');
+  const initialForm = useMemo(() => {
+    const parsed = parseFormSchema(values.form_schema ?? null);
+    return parsed.ok ? parsed.schema : null;
+  }, [values.form_schema]);
+  const isForm = kind === 'form';
   const accepted = values.accepted_mime ?? [
     'application/pdf',
     'image/jpeg',
@@ -61,9 +73,50 @@ export function DocumentTypeForm({
   return (
     <form action={formAction} className="space-y-4" noValidate>
       {values.id ? <input type="hidden" name="id" value={values.id} /> : null}
+      <input type="hidden" name="kind" value={kind} />
+      <fieldset>
+        <legend className="text-sm font-medium text-neutral-800">What the client does</legend>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2" role="radiogroup">
+          {(
+            [
+              ['upload', 'File upload', 'The client takes a photo, scans or picks a file.'],
+              ['form', 'Form', 'The client fills in questions you set; we receive a PDF.'],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <label
+              key={value}
+              className={cx(
+                'flex cursor-pointer gap-3 rounded-xl p-3 ring-1',
+                kind === value ? 'bg-brand-50 ring-brand-600' : 'bg-white ring-neutral-200',
+              )}
+            >
+              <input
+                type="radio"
+                name="kind_choice"
+                value={value}
+                checked={kind === value}
+                onChange={() => setKind(value)}
+                className="mt-1 size-4 accent-brand-700"
+              />
+              <span>
+                <span className="block font-medium text-brand-900">{label}</span>
+                <span className="block text-sm text-neutral-600">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {errors.kind ? <p className="mt-1 text-sm text-red-700">{errors.kind}</p> : null}
+      </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name (shown to clients)" htmlFor="name" error={errors.name}>
-          <Input id="name" name="name" defaultValue={values.name} required maxLength={120} />
+          <Input
+            id="name"
+            name="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            maxLength={120}
+          />
         </Field>
         <Field
           label="Filename slug"
@@ -124,7 +177,17 @@ export function DocumentTypeForm({
           maxLength={300}
         />
       </Field>
-      <fieldset>
+      {isForm ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-neutral-800">Questions</p>
+          <p className="text-xs text-neutral-500">
+            The client&rsquo;s answers become one PDF, named and filed like any other document.
+            Social Security numbers and protected answers are never saved until the client submits.
+          </p>
+          <FormBuilder initial={initialForm} title={name} error={errors.form_schema} />
+        </div>
+      ) : null}
+      <fieldset className={isForm ? 'hidden' : undefined}>
         <legend className="text-sm font-medium text-neutral-800">Accepted file types</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {SUPPORTED_MIME_TYPES.map((mime) => (
@@ -145,16 +208,18 @@ export function DocumentTypeForm({
         ) : null}
       </fieldset>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Max size (MB)" htmlFor="max_mb" error={errors.max_mb}>
-          <Input
-            id="max_mb"
-            name="max_mb"
-            type="number"
-            min={1}
-            max={250}
-            defaultValue={values.max_mb ?? 50}
-          />
-        </Field>
+        <div className={isForm ? 'hidden' : undefined}>
+          <Field label="Max size (MB)" htmlFor="max_mb" error={errors.max_mb}>
+            <Input
+              id="max_mb"
+              name="max_mb"
+              type="number"
+              min={1}
+              max={250}
+              defaultValue={values.max_mb ?? 50}
+            />
+          </Field>
+        </div>
         <Field label="Sort order" htmlFor="sort_order" error={errors.sort_order}>
           <Input
             id="sort_order"
@@ -176,7 +241,7 @@ export function DocumentTypeForm({
           />
           Requires a tax year
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className={cx('flex items-center gap-2 text-sm', isForm && 'hidden')}>
           <input
             type="checkbox"
             name="requires_front_back"
@@ -195,7 +260,7 @@ export function DocumentTypeForm({
           Active (available for new requests)
         </label>
       </div>
-      <p className="text-xs text-neutral-500">
+      <p className={cx('text-xs text-neutral-500', isForm && 'hidden')}>
         Needs front and back: clients see &ldquo;(front and back)&rdquo; after the name, are asked
         for both sides, and Scan document asks for the front, then the back. When it is off, front
         and back are not mentioned.

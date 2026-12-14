@@ -25,7 +25,7 @@ const bodySchema = z.object({
     .positive()
     .max(250 * 1024 * 1024),
   pageCount: z.number().int().min(1).max(MAX_PAGE_COUNT).optional(),
-  captureMethod: z.enum(['photo', 'scan', 'file']),
+  captureMethod: z.enum(['photo', 'scan', 'file', 'form']),
   originalName: z.string().max(255).optional(),
 });
 
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
   const [{ data: type }, { data: client }] = await Promise.all([
     db
       .from('document_types')
-      .select('slug_for_filename, naming_template, target_subfolder, accepted_mime, max_mb')
+      .select('slug_for_filename, naming_template, target_subfolder, accepted_mime, max_mb, kind')
       .eq('id', req.document_type_id)
       .maybeSingle(),
     db
@@ -91,6 +91,12 @@ export async function POST(request: NextRequest) {
 
   if (input.captureMethod === 'scan' && input.mime !== 'application/pdf')
     return fail(400, 'type_not_allowed');
+  // A form is sent only as the PDF its page builds, and a file only through the upload
+  // screen. A submitted form is locked until Quail Hollow asks for a redo.
+  const isForm = type.kind === 'form';
+  if ((input.captureMethod === 'form') !== isForm) return fail(400, 'type_not_allowed');
+  if (isForm && input.mime !== 'application/pdf') return fail(400, 'type_not_allowed');
+  if (isForm && req.status === 'uploaded') return fail(409, 'already_submitted');
   const fileError = checkFileAgainstRules(
     {
       mime: input.mime,

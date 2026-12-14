@@ -59,7 +59,8 @@ export type AuditAction =
   | 'client_user.removed'
   | 'client_user.invited'
   | 'client_user.made_primary'
-  | 'client_user.sign_in_reset';
+  | 'client_user.sign_in_reset'
+  | 'form.draft_saved';
 
 export type AuditTarget =
   'client' | 'client_user' | 'admin' | 'request' | 'upload' | 'document_type' | 'bundle';

@@ -40,6 +40,10 @@ export const LIMITS = {
   // One-time use of a "continue on your phone" code: keyed by the code's nonce, allowed once
   // within a window longer than the code's lifetime.
   handoffUse: { bucket: 'handoff_use', max: 1, windowSeconds: 10 * 60 },
+  // Form autosave: the browser saves at most every 10 seconds while someone types.
+  formDraftPerUser: { bucket: 'form_draft_user', max: 400, windowSeconds: 60 * 60 },
+  // Autosaves are audited at most once per request and person every 10 minutes.
+  formDraftAudit: { bucket: 'form_draft_audit', max: 1, windowSeconds: 10 * 60 },
 } as const satisfies Record<string, Limit>;
 
 export async function hitLimit(limit: Limit, identifier: string): Promise<boolean> {

@@ -11,6 +11,8 @@ import { subfolderNeedsBusiness } from '@/lib/naming/folders';
 import { notifyDocumentsRequested, notifyInvite, notifyRedo } from '@/lib/requests/notify';
 import { requestMeta } from '@/lib/request-meta';
 import { serviceSupabase } from '@/lib/supabase/admin';
+import type { Json } from '@/lib/db/types';
+import { cleanPrefill, parseFormSchema, prefillTables, type FormPrefill } from '@/lib/forms/schema';
 
 const assignSchema = z.object({
   client_id: z.string().regex(UUID_RE),
@@ -70,7 +72,7 @@ export async function assignRequestsAction(
 
   const { data: types } = await db
     .from('document_types')
-    .select('id, name, requires_year, target_subfolder, active')
+    .select('id, name, requires_year, target_subfolder, active, kind, form_schema')
     .in('id', [...typeIds])
     .eq('active', true);
   if (!types?.length) return { ok: false, message: 'Those document types are not available.' };
@@ -96,7 +98,34 @@ export async function assignRequestsAction(
     };
   }
 
-  // Skip types that already have an open request for the same year and business.
+  // Rows Quail Hollow filled in for forms (pasted from Excel or read from a CSV in the
+  // browser), cleaned again here: only the columns the office fills in are kept.
+  const prefills = new Map<string, FormPrefill>();
+  for (const t of types) {
+    if (t.kind !== 'form') continue;
+    const parsedForm = parseFormSchema(t.form_schema);
+    if (!parsedForm.ok)
+      return { ok: false, message: `${t.name} needs fixing before it can be sent.` };
+    const tables = prefillTables(parsedForm.schema);
+    if (tables.length === 0) continue;
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(str(form, `prefill_${t.id}`) || 'null');
+    } catch {
+      raw = null;
+    }
+    const prefill = cleanPrefill(parsedForm.schema, raw);
+    const empty = tables.filter((tb) => !tb.allowAddRows && !prefill[tb.id]?.length);
+    if (empty.length)
+      return {
+        ok: false,
+        fieldErrors: { [`prefill_${t.id}`]: `Add the rows for ${t.name} before sending it.` },
+      };
+    if (Object.keys(prefill).length) prefills.set(t.id, prefill);
+  }
+
+  // Skip types that already have an open request for the same year and business (a form
+  // sent with its own rows is always a new request).
   const { data: open } = await db
     .from('document_requests')
     .select('document_type_id, tax_year, business_name')
@@ -111,7 +140,7 @@ export async function assignRequestsAction(
           ? (o.business_name ?? '') === (business ?? '')
           : true),
     );
-  const toCreate = types.filter((t) => !isOpen(t));
+  const toCreate = types.filter((t) => prefills.has(t.id) || !isOpen(t));
   const skipped = types.length - toCreate.length;
   if (toCreate.length === 0)
     return { ok: false, message: 'Those documents are already requested.' };
@@ -130,6 +159,7 @@ export async function assignRequestsAction(
         requested_by: admin.aid,
         requested_at: now,
         status_changed_at: now,
+        form_prefill: (prefills.get(t.id) as Json | undefined) ?? null,
       })),
     )
     .select('id');
@@ -202,6 +232,18 @@ export async function sendInviteAction(_prev: ActionState, form: FormData): Prom
     : { ok: false, message: 'The invite could not be sent.' };
 }
 
+/** An accepted form whose office rows were cleared on accept cannot be reopened as it was. */
+async function formRowsCleared(requestId: string): Promise<boolean> {
+  const { data } = await serviceSupabase()
+    .from('document_requests')
+    .select('form_prefill, document_types(kind, form_schema)')
+    .eq('id', requestId)
+    .maybeSingle();
+  if (!data || data.document_types?.kind !== 'form' || data.form_prefill) return false;
+  const parsedForm = parseFormSchema(data.document_types.form_schema);
+  return parsedForm.ok && prefillTables(parsedForm.schema).length > 0;
+}
+
 async function loadRequest(requestId: string) {
   return serviceSupabase()
     .from('document_requests')
@@ -263,10 +305,13 @@ export async function acceptRequestAction(
       reviewed_at: now,
       status_changed_at: now,
       redo_note: null,
+      // A form's office rows and saved answers are not needed once it is accepted.
+      form_prefill: null,
     })
     .eq('id', requestId)
     .eq('status', 'uploaded');
   if (error) return { ok: false, message: 'Could not update the request.' };
+  await serviceSupabase().from('form_drafts').delete().eq('request_id', requestId);
   await audit({
     actorType: 'admin',
     actorId: admin.aid,
@@ -310,6 +355,13 @@ export async function redoRequestAction(_prev: ActionState, form: FormData): Pro
   if (!request) return { ok: false, message: 'Unknown request.' };
   if (request.status !== 'uploaded' && request.status !== 'accepted') {
     return { ok: false, message: 'Only received documents can be sent back for a redo.' };
+  }
+  if (request.status === 'accepted' && (await formRowsCleared(request.id))) {
+    return {
+      ok: false,
+      message:
+        'This form was accepted, so the rows you sent with it were cleared. Request it again with the rows instead.',
+    };
   }
 
   const now = new Date().toISOString();

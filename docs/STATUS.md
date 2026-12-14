@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: November 18, 2026. What changed and when is in [CHANGELOG.md](../CHANGELOG.md)._
+_Last updated: December 14, 2026. What changed and when is in [CHANGELOG.md](../CHANGELOG.md)._
 
 ## Where things stand
 
@@ -40,6 +40,13 @@ Added Nov 18 (in review): **continue on your phone**. A client signed in on a co
 a QR code on an open item; the phone opens that item, signed in for that item only (30 minutes
 at most), and the computer shows when the file arrives (`docs/security-summary.md`).
 
+Added Dec 14 (in review): **forms**. A document type can be a form Aleida builds in admin
+(questions, repeating sections, tables, preview, sample PDF). Clients fill it in, drafts save as
+they go, and the submitted answers arrive in SharePoint as one PDF through the normal upload
+path. Starter forms: Dependent Card and Check Register (office rows pasted from Excel or a CSV
+when requesting). SSNs and Protected answers stay in the browser and the PDF only
+(`docs/security-summary.md`). Before merging, run `supabase/update-2026-12-14-forms.sql`.
+
 ### Tests
 
 - `npm test`: unit tests; `npm run test:db`: RLS and database tests on Postgres 16;
@@ -52,7 +59,9 @@ at most), and the computer shows when the file arrives (`docs/security-summary.m
   client sees only their own requests, license photo filed as `TTest_DriversLicense_<date>.jpg`, a 3-page
   scan arrives as one PDF, a 40 MB upload, a signed automatic invite (client, folder, starter
   documents, no duplicates), client isolation (page, API and direct database),
-  accept, file browser, audit trail, Connect SharePoint, and no upload links or codes stored.
+  accept, file browser, audit trail, Connect SharePoint, forms (build a form, request it with
+  pasted rows, client draft with no SSN stored, submit as a PDF, locked, redo, accept clears the
+  rows and draft), and no upload links, codes or SSNs stored.
 - Lighthouse mobile, `/login` and `/admin/signin`: performance 99, accessibility 100.
 
 ## Production setup
@@ -116,6 +125,15 @@ Still to do:
     `use cache` / `unstable_cache` feature, which the portal does not use. Upgrade to 16.4.6
     on or after Nov 23 (the 14-day rule for new packages).
 
+13. **Forms, Check Register:** the client fills in only the checks Aleida lists (no "add a row").
+    Aleida can switch on "The client can add rows" in the form if she wants that. OK?
+14. **Forms, redo after accept:** accepting a form deletes the rows Aleida sent with it (they are
+    no longer needed), so an accepted Check Register cannot be reopened; Aleida requests it again
+    with the rows instead. Forms without office rows (Dependent Card) can still be reopened.
+15. **Forms on a phone code:** "Continue on your phone" is for photos and files; a form opened
+    that way asks the client to fill it in where they signed in. Forms work on phones when the
+    client signs in on the phone itself.
+
 ## Decisions made during the build
 
 - Admin sign-in uses MSAL directly (auth code + PKCE) instead of Auth.js, avoiding a beta
@@ -132,6 +150,9 @@ Still to do:
   after the portal approves it following a full sign-in (`private.full_sessions`).
 - The SharePoint location can be chosen in the portal (`portal_settings`); Vercel `SP_*`
   settings take precedence when set.
+- Dec 14: forms reuse document types (`kind = 'form'`) instead of a separate system, so
+  requests, bundles, naming, folders, statuses, emails, audit and the upload path are shared.
+  The PDF is built in the browser with pdf-lib (already used for scans); no new packages.
 
 ## Phase 1b / later
 

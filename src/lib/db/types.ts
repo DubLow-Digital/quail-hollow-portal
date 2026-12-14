@@ -10,7 +10,8 @@ export type RequestStatus = 'requested' | 'uploaded' | 'accepted' | 'redo';
 export type UploadStatus = 'pending' | 'complete' | 'failed';
 export type ActorType = 'client' | 'admin' | 'system';
 export type EntityType = 'individual' | 'schedule_c' | '1120s' | '1065' | 'other';
-export type CaptureMethod = 'photo' | 'scan' | 'file';
+export type CaptureMethod = 'photo' | 'scan' | 'file' | 'form';
+export type DocumentKind = 'upload' | 'form';
 export type ClientUserRole = 'primary' | 'member';
 export type ClientUserStatus = 'invited' | 'active' | 'removed';
 export type SignInMethod = 'google' | 'microsoft' | 'passkey' | 'password';
@@ -109,6 +110,8 @@ export type Database = {
           max_mb: number;
           requires_year: boolean;
           requires_front_back: boolean;
+          kind: DocumentKind;
+          form_schema: Json | null;
           active: boolean;
           sort_order: number;
           created_at: string;
@@ -125,6 +128,8 @@ export type Database = {
           max_mb?: number;
           requires_year?: boolean;
           requires_front_back?: boolean;
+          kind?: DocumentKind;
+          form_schema?: Json | null;
           active?: boolean;
           sort_order?: number;
           created_at?: string;
@@ -164,6 +169,7 @@ export type Database = {
           status_changed_at: string;
           reviewed_by: string | null;
           reviewed_at: string | null;
+          form_prefill: Json | null;
           created_at: string;
           updated_at: string;
         };
@@ -182,6 +188,7 @@ export type Database = {
           status_changed_at?: string;
           reviewed_by?: string | null;
           reviewed_at?: string | null;
+          form_prefill?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -315,6 +322,27 @@ export type Database = {
         };
         Update: Partial<Database['public']['Tables']['client_users']['Insert']>;
         Relationships: [Rel<'client_users_client_id_fkey', 'client_id', 'clients'>];
+      };
+      form_drafts: {
+        Row: {
+          request_id: string;
+          client_id: string;
+          data: Json;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          request_id: string;
+          client_id: string;
+          data?: Json;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['form_drafts']['Insert']>;
+        Relationships: [
+          Rel<'form_drafts_request_id_fkey', 'request_id', 'document_requests'>,
+          Rel<'form_drafts_client_id_fkey', 'client_id', 'clients'>,
+        ];
       };
       portal_settings: {
         Row: { key: string; value: string; updated_by: string | null; updated_at: string };
