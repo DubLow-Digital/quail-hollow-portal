@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { accountName } from '@/lib/clients/accounts';
 import { requireAdmin } from '@/lib/auth/admin';
 import { serviceSupabase } from '@/lib/supabase/admin';
 import { UUID_RE } from '@/lib/actions';
@@ -75,14 +76,17 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const idList = [...ids];
   const [{ data: clients }, { data: admins }, { data: people }] = idList.length
     ? await Promise.all([
-        db.from('clients').select('id, first_name, last_name').in('id', idList),
+        db
+          .from('clients')
+          .select('id, kind, business_name, first_name, last_name')
+          .in('id', idList),
         db.from('admins').select('id, display_name, email').in('id', idList),
         // Client actions are recorded by approved user (the owner, a spouse, an office manager).
         db.from('client_users').select('id, first_name, last_name, email').in('id', idList),
       ])
     : [{ data: [] }, { data: [] }, { data: [] }];
   const names = new Map<string, string>();
-  for (const c of clients ?? []) names.set(c.id, `${c.first_name} ${c.last_name}`);
+  for (const c of clients ?? []) names.set(c.id, accountName(c));
   for (const p of people ?? []) names.set(p.id, `${p.first_name} ${p.last_name}`.trim() || p.email);
   for (const a of admins ?? []) names.set(a.id, a.display_name || a.email);
 

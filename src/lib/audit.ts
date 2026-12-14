@@ -26,6 +26,7 @@ export type AuditAction =
   | 'client.folder_linked'
   | 'client.folder_created'
   | 'client.folder_unlinked'
+  | 'client.business_created'
   | 'request.created'
   | 'request.cancelled'
   | 'request.accepted'
@@ -60,7 +61,8 @@ export type AuditAction =
   | 'client_user.invited'
   | 'client_user.made_primary'
   | 'client_user.sign_in_reset'
-  | 'form.draft_saved';
+  | 'form.draft_saved'
+  | 'admin.viewed_as';
 
 export type AuditTarget =
   'client' | 'client_user' | 'admin' | 'request' | 'upload' | 'document_type' | 'bundle';

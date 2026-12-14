@@ -12,7 +12,7 @@ export default async function ClientLayout({ children }: { children: React.React
       <ClientHeader
         right={
           <div className="flex items-center gap-1">
-            {ctx.user.role === 'primary' && !ctx.phoneRequestId ? (
+            {ctx.accounts.some((a) => a.role === 'primary') && !ctx.phoneRequestId ? (
               <Link
                 href="/people"
                 prefetch={false}

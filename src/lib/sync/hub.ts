@@ -73,11 +73,14 @@ export async function pushClient(clientId: string, actorId: string | null): Prom
   const { data: client } = await db
     .from('clients')
     .select(
-      'id, first_name, last_name, email, phone, entity_types, status, notion_page_id, ghl_contact_id',
+      'id, kind, first_name, last_name, email, phone, entity_types, status, notion_page_id, ghl_contact_id',
     )
     .eq('id', clientId)
     .maybeSingle();
   if (!client) return { ok: false, code: 'unknown_client' };
+  // Notion and Lead Alchemist hold people. A business account is the office's own grouping
+  // in the portal and is not sent; its owner's individual client is.
+  if (client.kind === 'business') return { ok: false, code: 'not_applicable' };
 
   await db.from('clients').update({ sync_state: 'pending' }).eq('id', clientId);
   try {
@@ -183,6 +186,7 @@ export const SYNC_ERROR_MESSAGES: Record<string, string> = {
   notion_failed: 'Notion could not be updated. Check the sync service activity log.',
   lead_alchemist_failed:
     'Lead Alchemist could not be updated. Check the sync service activity log.',
+  not_applicable: 'Businesses are not sent to Notion or Lead Alchemist; their client is.',
   already_linked:
     'That Notion or Lead Alchemist record is already linked to another portal client.',
   save_failed: 'The links could not be saved.',

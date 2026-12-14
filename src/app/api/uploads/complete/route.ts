@@ -1,6 +1,6 @@
 import { after, NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { getClient, mayUseRequest } from '@/lib/auth/client';
+import { accountFor, getClient, mayUseRequest } from '@/lib/auth/client';
 import { assertSameOrigin } from '@/lib/security/origin';
 import { serviceSupabase } from '@/lib/supabase/admin';
 import { metaFromHeaders } from '@/lib/request-meta';
@@ -54,7 +54,10 @@ export async function POST(request: NextRequest) {
       'id, request_id, client_id, status, final_filename, target_folder_id, declared_size_bytes, page_count, started_at, document_requests(status, document_types(max_mb))',
     )
     .eq('id', input.uploadId)
-    .eq('client_id', ctx.client.id)
+    .in(
+      'client_id',
+      ctx.accounts.map((a) => a.id),
+    )
     .maybeSingle();
   if (!upload || !mayUseRequest(ctx, upload.request_id)) return fail(404, 'not_found');
   if (upload.status === 'complete') return NextResponse.json({ ok: true });
@@ -108,7 +111,7 @@ export async function POST(request: NextRequest) {
       .eq('id', upload.id);
     await audit({
       actorType: 'client',
-      actorId: ctx.user.id,
+      actorId: accountFor(ctx, upload.client_id)?.accessId ?? ctx.person.id,
       action: 'upload.rejected',
       targetType: 'upload',
       targetId: upload.id,
@@ -141,7 +144,7 @@ export async function POST(request: NextRequest) {
 
   await audit({
     actorType: 'client',
-    actorId: ctx.user.id,
+    actorId: accountFor(ctx, upload.client_id)?.accessId ?? ctx.person.id,
     action: 'upload.completed',
     targetType: 'upload',
     targetId: upload.id,

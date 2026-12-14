@@ -52,7 +52,7 @@ export async function assignRequestsAction(
   const db = serviceSupabase();
   const { data: client } = await db
     .from('clients')
-    .select('id, status')
+    .select('id, status, kind, business_name')
     .eq('id', input.client_id)
     .maybeSingle();
   if (!client) return { ok: false, message: 'Unknown client.' };
@@ -78,7 +78,8 @@ export async function assignRequestsAction(
   if (!types?.length) return { ok: false, message: 'Those document types are not available.' };
 
   const taxYear = input.tax_year === '' ? null : input.tax_year;
-  const business = input.business_name || null;
+  // A business account's requests are always for that business.
+  const business = client.kind === 'business' ? client.business_name : input.business_name || null;
   const needsYear = types.filter((t) => t.requires_year).map((t) => t.name);
   if (needsYear.length && !taxYear) {
     return {

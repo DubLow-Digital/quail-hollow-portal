@@ -1,7 +1,8 @@
 /**
  * SharePoint folder naming and target-subfolder resolution. Pure module.
  *
- * Standard client structure (created by "Create folder" in admin):
+ * Standard client structure (created by "Create folder" in admin). A business account gets
+ * its own folder, by default "{client folder}/Businesses/{Business name}":
  *   {LastName}, {FirstName}/
  *     Individual/ID, Individual/Tax Returns, Individual/Income Documents
  *     Businesses/
@@ -89,6 +90,27 @@ export interface SubfolderValues {
   businessName?: string | null | undefined;
   /** Used for {year} when a document type does not require a tax year. */
   now?: Date | undefined;
+  /** A business account files into the business's own folder (see accountSubfolderTemplate). */
+  accountKind?: 'individual' | 'business' | undefined;
+}
+
+/**
+ * Document types are set up for a person's folder ("Individual/ID",
+ * "Businesses/{business}/{year}"). A business account has its own folder, which already is
+ * the business folder, so for a business the leading "Businesses/{business}",
+ * "Businesses" or "Individual" is dropped: "Businesses/{business}/{year}" becomes "{year}"
+ * inside the business's folder.
+ */
+export function accountSubfolderTemplate(
+  template: string,
+  kind: 'individual' | 'business' | undefined,
+): string {
+  if (kind !== 'business' || template.trim() === '') return template;
+  const segments = template.split('/');
+  const [first, second] = segments;
+  if (first === 'Businesses') return segments.slice(second === '{business}' ? 2 : 1).join('/');
+  if (first === 'Individual') return segments.slice(1).join('/');
+  return template;
 }
 
 /**
@@ -96,8 +118,9 @@ export interface SubfolderValues {
  * folder. {year} uses the request's tax year (or the current year when none is set);
  * {business} requires the request's business name.
  */
-export function resolveSubfolder(template: string, values: SubfolderValues): string[] {
-  validateSubfolderTemplate(template);
+export function resolveSubfolder(fullTemplate: string, values: SubfolderValues): string[] {
+  validateSubfolderTemplate(fullTemplate);
+  const template = accountSubfolderTemplate(fullTemplate, values.accountKind);
   if (template.trim() === '') return [];
   const year =
     values.taxYear ??

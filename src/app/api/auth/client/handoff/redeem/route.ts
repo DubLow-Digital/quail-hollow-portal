@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
     .select('id, client_id, status')
     .eq('id', rid)
     .maybeSingle();
-  if (!req || req.client_id !== user.client_id || req.status === 'accepted')
+  if (!req || !user.access.some((a) => a.client_id === req.client_id) || req.status === 'accepted')
     return fail('request_closed', user.id, user.client_id);
 
   const next = `/request/${rid}`;

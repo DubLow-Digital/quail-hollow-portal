@@ -7,8 +7,10 @@ import { log } from '@/lib/log';
 import { ensureAuthUser, setSignInBlocked } from './auth-user';
 
 /**
- * Adding, removing and resetting approved users. Callers check who may do it (an admin, or
- * the client's primary contact for their own client) before calling these.
+ * Adding, removing and resetting approved users. Each row is one person's access to one
+ * account (a household or a business); one person may have several rows, all sharing one
+ * sign-in. Callers check who may do it (an admin, or the account's main contact for their
+ * own account) before calling these.
  */
 
 export const personSchema = z.object({
@@ -64,6 +66,11 @@ export async function getApprovedUser(userId: string): Promise<ApprovedUser | nu
   return (data as ApprovedUser | null) ?? null;
 }
 
+/**
+ * Gives a person access to one account. Someone who can already sign in for another account
+ * (the owner adding a business, a spouse on the household) keeps their one sign-in: the new
+ * access uses it, and they are active right away if they have signed in before.
+ */
 export async function addApprovedUser(opts: {
   clientId: string;
   person: PersonInput;
@@ -72,22 +79,39 @@ export async function addApprovedUser(opts: {
   addedByUser?: string | null;
 }): Promise<ManageResult> {
   const db = serviceSupabase();
-  const { data: taken } = await db
+  const { data: existing } = await db
     .from('client_users')
-    .select('id')
+    .select('id, client_id, status, auth_user_id, password_set_at')
     .eq('email', opts.person.email)
-    .neq('status', 'removed')
-    .maybeSingle();
-  if (taken) return { ok: false, reason: 'email_taken' };
+    .neq('status', 'removed');
+  const rows = existing ?? [];
+  if (rows.some((r) => r.client_id === opts.clientId)) return { ok: false, reason: 'email_taken' };
 
-  let authUserId: string;
+  let authUserId = rows.find((r) => r.auth_user_id)?.auth_user_id ?? null;
   try {
-    authUserId = await ensureAuthUser(opts.person.email);
+    if (!authUserId) {
+      authUserId = await ensureAuthUser(opts.person.email);
+      if (rows.length) {
+        // Older rows without a sign-in get the same one, so the person has exactly one.
+        const { error } = await db
+          .from('client_users')
+          .update({ auth_user_id: authUserId })
+          .eq('email', opts.person.email)
+          .neq('status', 'removed');
+        if (error) throw error;
+      }
+    }
     await setSignInBlocked(authUserId, false);
   } catch (err) {
     log.error('client_user.auth_user_failed', { reason: (err as Error).name });
     return { ok: false, reason: 'failed' };
   }
+  const passwordSetAt =
+    rows
+      .map((r) => r.password_set_at)
+      .filter((v): v is string => Boolean(v))
+      .sort()
+      .at(-1) ?? null;
   const { data, error } = await db
     .from('client_users')
     .insert({
@@ -96,8 +120,9 @@ export async function addApprovedUser(opts: {
       first_name: opts.person.first_name,
       last_name: opts.person.last_name,
       role: opts.role ?? 'member',
-      status: 'invited',
+      status: rows.some((r) => r.status === 'active') ? 'active' : 'invited',
       auth_user_id: authUserId,
+      password_set_at: passwordSetAt,
       added_by_admin: opts.addedByAdmin ?? null,
       added_by_user: opts.addedByUser ?? null,
     })
@@ -111,15 +136,16 @@ export async function addApprovedUser(opts: {
 }
 
 /**
- * Removes an approved user: they can no longer sign in. Their sign-in account is deleted,
- * which ends every session and removes their password, passkeys and authenticator apps.
- * The main contact cannot be removed; make someone else the main contact first.
+ * Takes away a person's access to one account. If that was their last account, their
+ * sign-in account is deleted too, which ends every session and removes their password,
+ * passkeys and authenticator apps. The main contact cannot be removed; make someone else
+ * the main contact first.
  */
 export async function removeApprovedUser(userId: string): Promise<ManageResult> {
   const db = serviceSupabase();
   const { data: user } = await db
     .from('client_users')
-    .select('id, role, auth_user_id')
+    .select('id, email, role, auth_user_id')
     .eq('id', userId)
     .neq('status', 'removed')
     .maybeSingle();
@@ -130,14 +156,19 @@ export async function removeApprovedUser(userId: string): Promise<ManageResult> 
     .update({ status: 'removed', removed_at: new Date().toISOString(), auth_user_id: null })
     .eq('id', userId);
   if (error) return { ok: false, reason: 'failed' };
-  if (user.auth_user_id) await deleteAuthUser(user.auth_user_id);
+  const { count } = await db
+    .from('client_users')
+    .select('id', { count: 'exact', head: true })
+    .eq('email', user.email)
+    .neq('status', 'removed');
+  if (!count && user.auth_user_id) await deleteAuthUser(user.auth_user_id);
   return { ok: true, userId };
 }
 
 /**
  * Starts this person's sign-in over: ends every session and removes their password,
  * passkeys and authenticator apps (for a lost phone, or a suspected compromise). They set up
- * again with an emailed code.
+ * again with an emailed code. Applies to the person, so to every account they can see.
  */
 export async function resetApprovedUserSignIn(userId: string): Promise<ManageResult> {
   const db = serviceSupabase();
@@ -159,7 +190,8 @@ export async function resetApprovedUserSignIn(userId: string): Promise<ManageRes
   const { error } = await db
     .from('client_users')
     .update({ auth_user_id: authUserId, password_set_at: null })
-    .eq('id', userId);
+    .eq('email', user.email)
+    .neq('status', 'removed');
   return error ? { ok: false, reason: 'failed' } : { ok: true, userId };
 }
 
@@ -185,16 +217,46 @@ export async function makePrimary(userId: string): Promise<ManageResult> {
   return promote.error ? { ok: false, reason: 'failed' } : { ok: true, userId };
 }
 
-/** Blocks or restores sign-in for everyone approved for a client (archive / restore). */
+/**
+ * Archive / restore an account. Archiving blocks sign-in only for people who have no other
+ * account left; someone who also sees another account keeps signing in to that one (row
+ * level security already hides the archived account). Restoring lifts the block.
+ */
 export async function setClientSignInBlocked(clientId: string, blocked: boolean): Promise<void> {
-  const { data } = await serviceSupabase()
+  const db = serviceSupabase();
+  const { data } = await db
     .from('client_users')
-    .select('auth_user_id')
+    .select('email, auth_user_id')
     .eq('client_id', clientId)
     .neq('status', 'removed');
   for (const row of data ?? []) {
-    if (row.auth_user_id) await setSignInBlocked(row.auth_user_id, blocked);
+    if (!row.auth_user_id) continue;
+    if (blocked) {
+      const { data: others } = await db
+        .from('client_users')
+        .select('id, clients!inner(status)')
+        .eq('email', row.email)
+        .neq('status', 'removed')
+        .neq('client_id', clientId)
+        .neq('clients.status', 'archived')
+        .limit(1);
+      if (others?.length) continue;
+    }
+    await setSignInBlocked(row.auth_user_id, blocked);
   }
+}
+
+/** Every current access row for these people, by email (for "who sees what"). */
+export async function listAccessByEmail(
+  emails: readonly string[],
+): Promise<{ id: string; client_id: string; email: string; role: ClientUserRole }[]> {
+  if (!emails.length) return [];
+  const { data } = await serviceSupabase()
+    .from('client_users')
+    .select('id, client_id, email, role')
+    .in('email', [...new Set(emails)])
+    .neq('status', 'removed');
+  return data ?? [];
 }
 
 async function deleteAuthUser(authUserId: string): Promise<void> {
@@ -212,7 +274,7 @@ async function deleteAuthUser(authUserId: string): Promise<void> {
 }
 
 export const MANAGE_ERRORS: Record<Exclude<ManageResult, { ok: true }>['reason'], string> = {
-  email_taken: 'That email can already sign in to the portal (for this or another client).',
+  email_taken: 'That person already has access to this account.',
   not_found: 'That person was not found.',
   is_primary: 'Make someone else the main contact first.',
   failed: 'Something went wrong. Please try again.',

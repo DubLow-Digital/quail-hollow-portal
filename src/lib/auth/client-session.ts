@@ -83,29 +83,32 @@ export async function completeFullSignIn(opts: {
     return false;
   }
 
+  // The sign-in is the person's, so every account they can see records it.
   const now = new Date().toISOString();
+  const clientIds = user.access.map((a) => a.client_id);
   await db
     .from('client_users')
     .update({
       last_login_at: now,
       // A phone handoff keeps the method the person actually signed in with.
       ...(method === 'phone_handoff' ? {} : { last_login_method: method }),
-      ...(user.status === 'invited' ? { status: 'active' as const } : {}),
     })
-    .eq('id', user.id);
-  await db.from('clients').update({ last_login_at: now }).eq('id', user.client_id);
+    .eq('auth_user_id', user.auth_user_id)
+    .neq('status', 'removed');
   await db
-    .from('clients')
+    .from('client_users')
     .update({ status: 'active' })
-    .eq('id', user.client_id)
+    .eq('auth_user_id', user.auth_user_id)
     .eq('status', 'invited');
+  await db.from('clients').update({ last_login_at: now }).in('id', clientIds);
+  await db.from('clients').update({ status: 'active' }).in('id', clientIds).eq('status', 'invited');
   await audit({
     actorType: 'client',
     actorId: user.id,
     action: 'client.login',
     targetType: 'client',
-    targetId: user.client_id,
-    metadata: { method },
+    targetId: clientIds[0] ?? null,
+    metadata: { method, accounts: clientIds.length },
     meta,
   });
   setClientSessionCookie(res, user.auth_user_id, level, phoneRequestId);

@@ -603,7 +603,7 @@ test('Aleida removes the office manager, who is signed out and cannot sign in ag
   await expect(row.getByText('Active')).toBeVisible();
   admin.once('dialog', (d) => void d.accept());
   await row.getByRole('button', { name: 'Remove' }).click();
-  await expect(admin.getByText('Removed. They can no longer sign in.')).toBeVisible();
+  await expect(admin.getByText('Removed. They no longer see this account.')).toBeVisible();
   await expect(admin.locator('li', { hasText: OLIVIA.email })).toHaveCount(0);
 
   await olivia.goto('/');
@@ -986,6 +986,206 @@ test('accepting a form clears the office rows and the draft; the audit log holds
   );
   const text = JSON.stringify(audit);
   for (const answer of ['Robin', 'Printer paper', '6789']) expect(text).not.toContain(answer);
+});
+
+// Businesses as their own accounts: Todd's business, shared with a business partner who
+// sees only the business. Fake names only.
+const BIZ = 'Sandbar Outfitters LLC';
+const RILEY = { first: 'Riley', last: 'Partner', email: `riley.partner.${RUN}@example.com` };
+const EIN = 'EIN Letter';
+const biz: { id?: string; ein?: string; rileyRow?: string } = {};
+let riley: Page;
+
+test('Aleida adds a business to Todd with its own folder, requests and partner', async () => {
+  await admin.goto(`/admin/clients/${ids.todd}`);
+  await admin.getByText('Add a business', { exact: true }).click();
+  await admin.getByLabel('Business name').fill(BIZ);
+  await admin.getByLabel('Kind of business').selectOption('1065');
+  // Todd, the main contact, is ticked by default.
+  await expect(admin.getByRole('checkbox', { name: /Todd Test/ })).toBeChecked();
+  await admin.getByRole('button', { name: 'Add business' }).click();
+  await admin.waitForURL(/\/admin\/clients\/[0-9a-f-]{36}\?business_created=1$/);
+  biz.id = /clients\/([0-9a-f-]{36})/.exec(admin.url())![1]!;
+  await expect(admin.getByRole('heading', { name: BIZ })).toBeVisible();
+  await expect(admin.getByRole('link', { name: 'Todd Test' })).toBeVisible();
+
+  // Its folder goes under Todd's folder, in Businesses.
+  await admin.getByRole('button', { name: 'Create folder' }).click();
+  await expect(admin.locator('p', { hasText: 'Linked to' })).toContainText(
+    `Test, Todd/Businesses/${BIZ}`,
+  );
+
+  // A business's requests are for the business without typing its name.
+  await requestDocs(biz.id, [EIN]);
+  biz.ein = (await requestIds(biz.id))[0]!.id;
+  const [einRequest] = await adminRest<{ business_name: string }[]>(
+    `document_requests?select=business_name&id=eq.${biz.ein}`,
+  );
+  expect(einRequest?.business_name).toBe(BIZ);
+
+  // The business partner is added to the business only.
+  await admin.getByText('Add someone', { exact: true }).click();
+  await admin.getByLabel('First name').fill(RILEY.first);
+  await admin.getByLabel('Last name').fill(RILEY.last);
+  await admin.getByLabel('Their email').fill(RILEY.email);
+  await admin.getByLabel('Email them an invite now').uncheck();
+  await admin.getByRole('button', { name: 'Add person' }).click();
+  await expect(admin.getByText(`${RILEY.first} can now see this account.`)).toBeVisible();
+
+  const rows = await adminRest<{ id: string; client_id: string; role: string }[]>(
+    `client_users?select=id,client_id,role&email=eq.${encodeURIComponent(RILEY.email)}&status=neq.removed`,
+  );
+  expect(rows.map((r) => r.client_id)).toEqual([biz.id]);
+  biz.rileyRow = rows[0]!.id;
+  const toddRows = await adminRest<{ client_id: string; role: string }[]>(
+    `client_users?select=client_id,role&email=eq.${encodeURIComponent(TODD.email)}&status=neq.removed`,
+  );
+  expect(new Set(toddRows.map((r) => `${r.client_id}:${r.role}`))).toEqual(
+    new Set([`${ids.todd}:primary`, `${biz.id}:primary`]),
+  );
+
+  // The household page lists the business and who sees what.
+  await admin.goto(`/admin/clients/${ids.todd}`);
+  await expect(admin.getByRole('link', { name: BIZ })).toBeVisible();
+  await expect(admin.getByRole('checkbox', { name: `Riley Partner can see ${BIZ}` })).toBeChecked();
+  await expect(
+    admin.getByRole('checkbox', { name: 'Riley Partner can see Todd Test' }),
+  ).not.toBeChecked();
+});
+
+test('Todd switches to the business, and its file is named after it and lands in its folder', async ({
+  browser,
+}) => {
+  const page = await (await phoneContext(browser)).newPage();
+  await signInWithPassword(page, TODD.email, TODD_NEW_PASSWORD, toddSecret);
+  await expectSignedInAt(page, '/');
+  const accounts = page.getByRole('navigation', { name: 'Your accounts' });
+  await expect(accounts.getByRole('link', { name: /Todd Test/ })).toBeVisible();
+  await accounts.getByRole('link', { name: new RegExp(BIZ) }).click();
+  await page.waitForURL((u) => u.searchParams.get('account') === biz.id);
+  await expect(page.getByText(`We need 1 document for ${BIZ}.`)).toBeVisible();
+  const hrefs = await page
+    .locator('a[href^="/request/"]')
+    .evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  expect(hrefs).toEqual([`/request/${biz.ein}`]);
+
+  const pdf = await PDFDocument.create();
+  pdf.addPage([612, 792]);
+  await page.goto(`/request/${biz.ein}`);
+  await expect(page.getByText(`For ${BIZ}`)).toBeVisible();
+  await page.locator('input[type=file]:not([capture])').setInputFiles({
+    name: 'ein.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(await pdf.save()),
+  });
+  await page.getByRole('button', { name: 'Send to Quail Hollow' }).click();
+  await expect(page.getByText(`Thank you! We received your ${EIN}.`)).toBeVisible({
+    timeout: 60_000,
+  });
+  const all = await mockFiles();
+  expect(
+    all.find(
+      (f) =>
+        f.path ===
+        `Clients/Test, Todd/Businesses/${BIZ}/SandbarOutfittersLlc_EINLetter_${firmDate()}.pdf`,
+    ),
+    JSON.stringify(all.map((f) => f.path)),
+  ).toBeTruthy();
+  await expect(page.getByRole('link', { name: 'Back to my list' })).toHaveAttribute(
+    'href',
+    `/?account=${biz.id}`,
+  );
+  await page.context().close();
+});
+
+test('the business partner signs in with Google and sees only the business', async ({
+  browser,
+}) => {
+  await setSsoIdentity('google', {
+    email: RILEY.email,
+    email_verified: true,
+    name: 'Riley Partner',
+  });
+  const context = await phoneContext(browser);
+  riley = await context.newPage();
+  await riley.goto('/login');
+  await riley.getByRole('link', { name: 'Continue with Google' }).click();
+  await expectSignedInAt(riley, '/');
+  await expect(riley.getByRole('heading', { name: 'Hello, Riley' })).toBeVisible();
+  await expect(riley.getByText(BIZ).first()).toBeVisible();
+  await expect(riley.getByRole('navigation', { name: 'Your accounts' })).toHaveCount(0);
+  const hrefs = await riley
+    .locator('a[href^="/request/"]')
+    .evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  expect(hrefs).toEqual([`/request/${biz.ein}`]);
+
+  // Asking for Todd's own account or request shows nothing of it.
+  await riley.goto(`/?account=${ids.todd}`);
+  await expect(riley.locator(`a[href="/request/${ids.toddDl}"]`)).toHaveCount(0);
+  const res = await riley.goto(`/request/${ids.toddBank}`);
+  expect(res?.status()).toBe(404);
+
+  // Row level security agrees, straight from the database API.
+  const token = accessTokenFromCookies(await context.cookies());
+  const clients = await clientRest(token, 'clients?select=id');
+  expect(clients.body).toEqual([{ id: biz.id }]);
+  const reqs = await clientRest(token, 'document_requests?select=id');
+  expect(reqs.body).toEqual([{ id: biz.ein }]);
+  const byId = await clientRest(token, `document_requests?select=id&id=eq.${ids.toddDl}`);
+  expect(byId.body).toEqual([]);
+});
+
+test('Aleida views the portal as the partner and as Todd, read only and audited', async () => {
+  await admin.goto(`/admin/clients/${biz.id}`);
+  await admin.getByRole('link', { name: 'View as Riley' }).click();
+  await admin.waitForURL(`**/admin/view-as/${biz.rileyRow}`);
+  await expect(admin.getByText('Viewing as Riley Partner')).toBeVisible();
+  await expect(admin.getByRole('heading', { name: 'Hello, Riley' })).toBeVisible();
+  const hrefs = await admin
+    .locator('main a[href*="/request/"]')
+    .evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  expect(hrefs).toEqual([`/admin/view-as/${biz.rileyRow}/request/${biz.ein}`]);
+  await admin.locator('main a[href*="/request/"]').first().click();
+  await expect(admin.getByText('These are hidden while viewing as them.')).toBeVisible();
+  await expect(admin.locator('input[type=file]')).toHaveCount(0);
+  await expect(
+    admin.getByRole('button', { name: /Send to Quail Hollow|Scan document/ }),
+  ).toHaveCount(0);
+  // A request that is not theirs is not shown.
+  const other = await admin.goto(`/admin/view-as/${biz.rileyRow}/request/${ids.toddDl}`);
+  expect(other?.status()).toBe(404);
+
+  // Todd sees both accounts.
+  const toddRow = (
+    await adminRest<{ id: string }[]>(
+      `client_users?select=id&client_id=eq.${ids.todd}&email=eq.${encodeURIComponent(TODD.email)}`,
+    )
+  )[0]!.id;
+  await admin.goto(`/admin/view-as/${toddRow}`);
+  const accounts = admin.getByRole('navigation', { name: 'Your accounts' });
+  await expect(accounts.getByRole('link')).toHaveCount(2);
+  await admin.getByRole('link', { name: 'Exit' }).click();
+  await admin.waitForURL(`**/admin/clients/${ids.todd}`);
+
+  const audit = await adminRest<{ target_id: string; metadata: Record<string, string> }[]>(
+    'audit_log?select=target_id,metadata&action=eq.admin.viewed_as',
+  );
+  expect(audit.map((a) => a.target_id)).toEqual(expect.arrayContaining([biz.rileyRow, toddRow]));
+  expect(audit.some((a) => a.metadata.request === biz.ein)).toBe(true);
+});
+
+test('unticking the partner in who sees what ends their access', async () => {
+  await admin.goto(`/admin/clients/${ids.todd}`);
+  await admin.getByRole('checkbox', { name: `Riley Partner can see ${BIZ}` }).uncheck();
+  await admin.getByRole('button', { name: 'Save who sees what' }).click();
+  await expect(admin.getByText('Saved: 0 added, 1 removed.')).toBeVisible();
+  await riley.goto('/');
+  await riley.waitForURL((u) => u.pathname === '/login');
+  // Todd keeps both accounts.
+  const toddRows = await adminRest<{ client_id: string }[]>(
+    `client_users?select=client_id&email=eq.${encodeURIComponent(TODD.email)}&status=neq.removed`,
+  );
+  expect(toddRows).toHaveLength(2);
 });
 
 test('no file bytes, sign-in codes or upload links are stored', async () => {

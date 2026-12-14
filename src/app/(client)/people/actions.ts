@@ -17,14 +17,22 @@ import { displayName } from '@/lib/clients/users';
 import { notifyInvite } from '@/lib/requests/notify';
 
 /**
- * The client's main contact manages who else may sign in for them. Every action re-checks
- * that the person signed in is the main contact and that the target belongs to the same
- * client.
+ * An account's main contact manages who else may sign in for it. Every action re-checks
+ * that the person signed in is the main contact of the account the form names and that the
+ * target belongs to that same account.
  */
 
-async function mainContact() {
-  const ctx = await getClient();
-  return ctx && ctx.user.role === 'primary' ? ctx : null;
+/** The person signed in, on the account the form names, only when they are its main contact. */
+async function mainContact(form: FormData) {
+  const account = str(form, 'account');
+  const ctx = await getClient({ account: UUID_RE.test(account) ? account : null });
+  // getClient falls back to another account when the one asked for is not theirs.
+  if (!ctx || ctx.client.id !== account) return null;
+  return ctx.user.role === 'primary' ? ctx : null;
+}
+
+function peoplePath(clientId: string) {
+  return `/people?account=${clientId}`;
 }
 
 const NOT_ALLOWED: ActionState = {
@@ -40,7 +48,7 @@ async function sameClientPerson(form: FormData, clientId: string) {
 }
 
 export async function addPersonAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const ctx = await mainContact();
+  const ctx = await mainContact(form);
   if (!ctx) return NOT_ALLOWED;
   const parsed = personSchema.safeParse({
     first_name: str(form, 'first_name'),
@@ -72,7 +80,10 @@ export async function addPersonAction(_prev: ActionState, form: FormData): Promi
     metadata: { client: ctx.client.id },
     meta: await requestMeta(),
   });
-  let message = `${parsed.data.first_name} can now sign in and send documents for you.`;
+  let message =
+    ctx.client.kind === 'business'
+      ? `${parsed.data.first_name} can now sign in and send documents for ${ctx.client.name}.`
+      : `${parsed.data.first_name} can now sign in and send documents for you.`;
   if (str(form, 'send_invite') === '1') {
     const sent = await notifyInvite({ actorType: 'client', actorId: ctx.user.id }, result.userId, {
       invitedBy: displayName(ctx.user),
@@ -84,7 +95,7 @@ export async function addPersonAction(_prev: ActionState, form: FormData): Promi
 }
 
 export async function invitePersonAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const ctx = await mainContact();
+  const ctx = await mainContact(form);
   if (!ctx) return NOT_ALLOWED;
   const user = await sameClientPerson(form, ctx.client.id);
   if (!user) return { ok: false, message: MANAGE_ERRORS.not_found };
@@ -107,7 +118,7 @@ export async function invitePersonAction(_prev: ActionState, form: FormData): Pr
 }
 
 export async function removePersonAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const ctx = await mainContact();
+  const ctx = await mainContact(form);
   if (!ctx) return NOT_ALLOWED;
   const user = await sameClientPerson(form, ctx.client.id);
   if (!user) return { ok: false, message: MANAGE_ERRORS.not_found };
@@ -123,5 +134,5 @@ export async function removePersonAction(_prev: ActionState, form: FormData): Pr
     meta: await requestMeta(),
   });
   // Their row disappears, so confirm on the page itself.
-  redirect('/people?removed=1');
+  redirect(`${peoplePath(ctx.client.id)}&removed=1`);
 }

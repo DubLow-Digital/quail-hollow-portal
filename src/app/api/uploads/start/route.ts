@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { getClient, mayUseRequest } from '@/lib/auth/client';
+import { accountFor, getClient, mayUseRequest } from '@/lib/auth/client';
+import { namingNames } from '@/lib/clients/accounts';
 import { assertSameOrigin } from '@/lib/security/origin';
 import { hitLimit, LIMITS } from '@/lib/security/rate-limit';
 import { serviceSupabase } from '@/lib/supabase/admin';
@@ -57,8 +58,7 @@ export async function POST(request: NextRequest) {
   }
   if (!mayUseRequest(ctx, input.requestId)) return fail(403, 'forbidden');
 
-  if (!(await hitLimit(LIMITS.uploadStartPerClient, ctx.client.id)))
-    return fail(429, 'rate_limited');
+  if (!(await hitLimit(LIMITS.uploadStartPerClient, ctx.userId))) return fail(429, 'rate_limited');
 
   // Ownership: read the request through RLS as the signed-in client.
   const { data: req } = await ctx.supabase
@@ -66,7 +66,9 @@ export async function POST(request: NextRequest) {
     .select('id, client_id, status, document_type_id, tax_year, business_name')
     .eq('id', input.requestId)
     .maybeSingle();
-  if (!req || req.client_id !== ctx.client.id) return fail(404, 'not_found');
+  // The request may belong to any account this person can see (household or a business).
+  const account = req ? accountFor(ctx, req.client_id) : null;
+  if (!req || !account) return fail(404, 'not_found');
   if (!UPLOADABLE.has(req.status)) return fail(409, 'request_closed');
 
   const db = serviceSupabase();
@@ -79,9 +81,9 @@ export async function POST(request: NextRequest) {
     db
       .from('clients')
       .select(
-        'first_name, last_name, sharepoint_folder_id, sharepoint_folder_path, sharepoint_drive_id',
+        'first_name, last_name, kind, business_name, sharepoint_folder_id, sharepoint_folder_path, sharepoint_drive_id',
       )
-      .eq('id', ctx.client.id)
+      .eq('id', req.client_id)
       .maybeSingle(),
   ]);
   if (!type || !client) return fail(404, 'not_found');
@@ -111,18 +113,20 @@ export async function POST(request: NextRequest) {
   let filename: string;
   let segments: string[];
   try {
+    // A business account's files are named for the business and go in its own folder.
+    const businessName = client.kind === 'business' ? client.business_name : req.business_name;
     filename = buildFilename(type.naming_template, {
-      firstName: client.first_name,
-      lastName: client.last_name,
+      ...namingNames(client),
       docSlug: type.slug_for_filename,
       taxYear: req.tax_year,
-      businessName: req.business_name,
+      businessName,
       extension: canonicalExtension(input.mime),
       date: new Date(),
     });
     segments = resolveSubfolder(type.target_subfolder, {
       taxYear: req.tax_year,
-      businessName: req.business_name,
+      businessName,
+      accountKind: client.kind,
     });
   } catch (err) {
     if (err instanceof NamingTemplateError || err instanceof FolderPathError) {
@@ -161,7 +165,7 @@ export async function POST(request: NextRequest) {
     .from('uploads')
     .insert({
       request_id: req.id,
-      client_id: ctx.client.id,
+      client_id: req.client_id,
       final_filename: filename,
       target_folder_id: folderId,
       target_folder_path: [client.sharepoint_folder_path ?? '', ...segments]
@@ -172,7 +176,7 @@ export async function POST(request: NextRequest) {
       page_count: input.pageCount ?? null,
       capture_method: input.captureMethod,
       status: 'pending',
-      uploaded_by: ctx.user.id,
+      uploaded_by: account.accessId,
     })
     .select('id')
     .single();
@@ -183,7 +187,7 @@ export async function POST(request: NextRequest) {
 
   await audit({
     actorType: 'client',
-    actorId: ctx.user.id,
+    actorId: account.accessId,
     action: 'upload.started',
     targetType: 'upload',
     targetId: upload.id,

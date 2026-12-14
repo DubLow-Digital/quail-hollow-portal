@@ -34,10 +34,13 @@ export default async function ClientsPage({
   let query = db
     .from('clients')
     .select(
-      'id, first_name, last_name, email, status, sharepoint_folder_id, document_requests(status)',
+      'id, kind, business_name, first_name, last_name, email, status, sharepoint_folder_id, document_requests(status)',
     )
+    // Businesses carry their client's name, so each sorts just after its client.
     .order('last_name')
     .order('first_name')
+    .order('kind', { ascending: false })
+    .order('business_name')
     .limit(500);
   if (status) query = query.eq('status', status);
   else query = query.neq('status', 'archived');
@@ -46,7 +49,7 @@ export default async function ClientsPage({
     const safe = q.replace(/[%_,().*\\]/g, ' ').trim();
     if (safe)
       query = query.or(
-        `first_name.ilike.%${safe}%,last_name.ilike.%${safe}%,email.ilike.%${safe}%`,
+        `first_name.ilike.%${safe}%,last_name.ilike.%${safe}%,email.ilike.%${safe}%,business_name.ilike.%${safe}%`,
       );
   }
   const { data: clients, error } = await query;
@@ -70,7 +73,7 @@ export default async function ClientsPage({
           name="q"
           type="search"
           defaultValue={q}
-          placeholder="Search name or email"
+          placeholder="Search name, business or email"
           aria-label="Search clients"
         />
         <Select
@@ -111,12 +114,26 @@ export default async function ClientsPage({
                     href={`/admin/clients/${c.id}`}
                     className="flex flex-col gap-1 px-4 py-3 hover:bg-brand-50 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div>
-                      <p className="font-medium text-brand-900">
-                        {c.last_name}, {c.first_name}
-                      </p>
-                      <p className="text-sm text-neutral-600">{c.email}</p>
-                    </div>
+                    {c.kind === 'business' ? (
+                      <div className="sm:pl-6">
+                        <p className="font-medium text-brand-900">
+                          <span aria-hidden="true" className="text-neutral-400">
+                            ↳{' '}
+                          </span>
+                          {c.business_name}
+                        </p>
+                        <p className="text-sm text-neutral-600">
+                          Business · {c.last_name}, {c.first_name}
+                        </p>
+                      </div>
+                    ) : (
+                      <div>
+                        <p className="font-medium text-brand-900">
+                          {c.last_name}, {c.first_name}
+                        </p>
+                        <p className="text-sm text-neutral-600">{c.email}</p>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center gap-2">
                       {!c.sharepoint_folder_id ? <Badge tone="red">No folder</Badge> : null}
                       {outstanding ? <Badge tone="amber">{outstanding} outstanding</Badge> : null}

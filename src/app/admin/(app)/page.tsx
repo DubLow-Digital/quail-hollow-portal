@@ -15,14 +15,16 @@ export default async function AdminDashboard() {
     db
       .from('uploads')
       .select(
-        'id, final_filename, size_bytes, uploaded_at, sharepoint_web_url, client_id, request_id, clients(first_name, last_name), document_requests(status)',
+        'id, final_filename, size_bytes, uploaded_at, sharepoint_web_url, client_id, request_id, clients(kind, business_name, first_name, last_name), document_requests(status)',
       )
       .eq('status', 'complete')
       .order('uploaded_at', { ascending: false })
       .limit(15),
     db
       .from('document_requests')
-      .select('client_id, status, due_date, clients!inner(first_name, last_name, status)')
+      .select(
+        'client_id, status, due_date, clients!inner(kind, business_name, first_name, last_name, status)',
+      )
       .in('status', ['requested', 'redo', 'uploaded'])
       .neq('clients.status', 'archived')
       .limit(2000),
@@ -39,7 +41,7 @@ export default async function AdminDashboard() {
   for (const r of openRes.data ?? []) {
     const row = byClient.get(r.client_id) ?? {
       id: r.client_id,
-      name: `${r.clients.last_name}, ${r.clients.first_name}`,
+      name: listName(r.clients),
       outstanding: 0,
       toReview: 0,
       nextDue: null,
@@ -92,7 +94,7 @@ export default async function AdminDashboard() {
                       href={`/admin/clients/${u.client_id}`}
                       className="font-medium text-brand-900 hover:underline"
                     >
-                      {u.clients ? `${u.clients.last_name}, ${u.clients.first_name}` : 'Client'}
+                      {u.clients ? listName(u.clients) : 'Client'}
                     </Link>
                     <p className="truncate text-sm text-neutral-600">
                       {u.final_filename}
@@ -151,4 +153,16 @@ export default async function AdminDashboard() {
       </div>
     </div>
   );
+}
+
+/** "Smith, Jane" for a client, the business name for a business. */
+function listName(c: {
+  kind: 'individual' | 'business';
+  business_name: string | null;
+  first_name: string;
+  last_name: string;
+}): string {
+  return c.kind === 'business' && c.business_name
+    ? c.business_name
+    : `${c.last_name}, ${c.first_name}`;
 }

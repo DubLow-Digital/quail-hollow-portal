@@ -115,13 +115,20 @@ export function inviteEmail(input: {
   accountName?: string | null;
   /** Who added them, when it was the client's main contact. */
   invitedBy?: string | null;
+  /** The account is a business, so `accountName` is the business name. */
+  accountIsBusiness?: boolean;
 }): Rendered {
   const subject = 'Your secure document portal at Quail Hollow Accounting';
+  const who = (name: string) =>
+    `${input.invitedBy ? `${name} added you` : 'You have been added'} to the secure document portal for`;
+  const purpose = input.accountIsBusiness
+    ? 'so you can send its documents.'
+    : 'so you can send documents on their behalf.';
   const intro = input.accountName
-    ? `${input.invitedBy ? `${escapeHtml(input.invitedBy)} added you` : 'You have been added'} to the secure document portal for <strong>${escapeHtml(input.accountName)}</strong> at Quail Hollow Accounting, so you can send documents on their behalf.`
+    ? `${who(escapeHtml(input.invitedBy ?? ''))} <strong>${escapeHtml(input.accountName)}</strong> at Quail Hollow Accounting, ${purpose}`
     : 'Quail Hollow Accounting uses a secure portal for your documents, so nothing sensitive has to travel by email.';
   const introText = input.accountName
-    ? `${input.invitedBy ? `${input.invitedBy} added you` : 'You have been added'} to the secure document portal for ${input.accountName} at Quail Hollow Accounting, so you can send documents on their behalf.`
+    ? `${who(input.invitedBy ?? '')} ${input.accountName} at Quail Hollow Accounting, ${purpose}`
     : 'Quail Hollow Accounting uses a secure portal for your documents, so nothing sensitive has to travel by email.';
   const waiting =
     input.outstandingCount > 0

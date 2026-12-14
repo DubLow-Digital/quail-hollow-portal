@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
   await serviceSupabase()
     .from('client_users')
     .update({ password_set_at: new Date().toISOString() })
-    .eq('id', ctx.user.id);
+    .eq('auth_user_id', ctx.user.auth_user_id)
+    .neq('status', 'removed');
 
   if (ctx.setup.aal === 'aal2' && ctx.level !== 'full') {
     const res = NextResponse.json({ ok: true, done: true, redirect: '/' });

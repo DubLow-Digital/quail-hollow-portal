@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { getClient } from '@/lib/auth/client';
+import { accountFor, getClient } from '@/lib/auth/client';
 import { assertSameOrigin } from '@/lib/security/origin';
 import { hitLimit, LIMITS } from '@/lib/security/rate-limit';
 import { serviceSupabase } from '@/lib/supabase/admin';
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     return fail(400, 'invalid_request');
   }
 
-  if (!(await hitLimit(LIMITS.formDraftPerUser, ctx.user.id))) return fail(429, 'rate_limited');
+  if (!(await hitLimit(LIMITS.formDraftPerUser, ctx.userId))) return fail(429, 'rate_limited');
 
   // Ownership: read the request through row level security as the signed-in client.
   const { data: req } = await ctx.supabase
@@ -55,7 +55,8 @@ export async function POST(request: NextRequest) {
     .select('id, client_id, status, document_type_id')
     .eq('id', input.requestId)
     .maybeSingle();
-  if (!req || req.client_id !== ctx.client.id) return fail(404, 'not_found');
+  const account = req ? accountFor(ctx, req.client_id) : null;
+  if (!req || !account) return fail(404, 'not_found');
   if (req.status !== 'requested' && req.status !== 'redo') return fail(409, 'request_closed');
 
   const db = serviceSupabase();
@@ -75,9 +76,9 @@ export async function POST(request: NextRequest) {
   const { error } = await db.from('form_drafts').upsert(
     {
       request_id: req.id,
-      client_id: ctx.client.id,
+      client_id: req.client_id,
       data: safe as Json,
-      updated_by: ctx.user.id,
+      updated_by: account.accessId,
       updated_at: savedAt,
     },
     { onConflict: 'request_id' },
@@ -88,10 +89,10 @@ export async function POST(request: NextRequest) {
   }
 
   // Autosave runs often; record it in the audit log at most every 10 minutes per person.
-  if (await hitLimit(LIMITS.formDraftAudit, `${req.id}:${ctx.user.id}`)) {
+  if (await hitLimit(LIMITS.formDraftAudit, `${req.id}:${ctx.userId}`)) {
     await audit({
       actorType: 'client',
-      actorId: ctx.user.id,
+      actorId: account.accessId,
       action: 'form.draft_saved',
       targetType: 'request',
       targetId: req.id,

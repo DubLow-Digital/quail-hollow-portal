@@ -1,6 +1,6 @@
 import 'server-only';
 import { graphEnv } from '@/lib/env';
-import { STANDARD_SUBFOLDERS, clientFolderName } from '@/lib/naming/folders';
+import { STANDARD_SUBFOLDERS, clientFolderName, sanitizeFolderSegment } from '@/lib/naming/folders';
 import { GraphError, graphRequest } from './client';
 import { ensureFolderPath, getItem, type DriveItem } from './drive';
 
@@ -56,24 +56,61 @@ export async function createStandardClientFolder(
 ): Promise<LinkedFolder> {
   const env = graphEnv();
   const name = clientFolderName(firstName, lastName);
+  const created = await createNewFolder(env.SP_CLIENT_ROOT_FOLDER_ID, name, 'client');
+
+  for (const segments of STANDARD_SUBFOLDERS) {
+    await ensureFolderPath(created.id, segments);
+  }
+  return { id: created.id, relativePath: name, webUrl: created.webUrl ?? null };
+}
+
+/** Creates a folder that must not exist yet (two clients are never merged by accident). */
+async function createNewFolder(
+  parentId: string,
+  name: string,
+  whose: 'client' | 'business',
+): Promise<DriveItem> {
+  const env = graphEnv();
   let created: DriveItem | null;
   try {
     created = await graphRequest<DriveItem>(
-      `/drives/${encodeURIComponent(env.SP_DRIVE_ID)}/items/${encodeURIComponent(env.SP_CLIENT_ROOT_FOLDER_ID)}/children`,
+      `/drives/${encodeURIComponent(env.SP_DRIVE_ID)}/items/${encodeURIComponent(parentId)}/children`,
       { method: 'POST', body: { name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' } },
     );
   } catch (err) {
     if (err instanceof GraphError && err.status === 409) {
       throw new FolderLinkError(
-        `A folder named "${name}" already exists. Use "Link existing folder" if it belongs to this client.`,
+        `A folder named "${name}" already exists. Use "Link existing folder" if it belongs to this ${whose}.`,
       );
     }
     throw err;
   }
   if (!created) throw new FolderLinkError('SharePoint did not return the new folder.');
+  return created;
+}
 
-  for (const segments of STANDARD_SUBFOLDERS) {
-    await ensureFolderPath(created.id, segments);
+/**
+ * Creates a business's own folder. Under its client's folder when that is linked
+ * ("{client folder}/Businesses/{Business name}"), otherwise directly under the client root.
+ * Refuses if the folder already exists (use "Link existing folder" instead).
+ */
+export async function createBusinessFolder(
+  businessName: string,
+  parent: { folderId: string; relativePath: string } | null,
+): Promise<LinkedFolder> {
+  const env = graphEnv();
+  const name = sanitizeFolderSegment(businessName);
+  if (parent) {
+    // The parent must still be a folder under the client root.
+    const checked = await resolveFolderUnderRoot(parent.folderId);
+    const businesses = await ensureFolderPath(checked.id, ['Businesses']);
+    const created = await createNewFolder(businesses.id, name, 'business');
+    return {
+      id: created.id,
+      relativePath: `${checked.relativePath}/Businesses/${name}`,
+      webUrl: created.webUrl ?? null,
+    };
   }
+  const created = await createNewFolder(env.SP_CLIENT_ROOT_FOLDER_ID, name, 'business');
   return { id: created.id, relativePath: name, webUrl: created.webUrl ?? null };
 }

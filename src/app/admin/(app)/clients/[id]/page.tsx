@@ -32,6 +32,9 @@ import {
   resetPersonAction,
 } from '../people-actions';
 import { syncClientAction } from '../sync-actions';
+import { familyOverview } from '@/lib/clients/family';
+import { AccessGrid, BusinessForm } from '../business-forms';
+import { createBusinessAction, saveAccessAction, updateBusinessAction } from '../business-actions';
 import { FolderBrowser } from '../folder-browser';
 import { AssignRequestsForm } from '../assign-requests-form';
 import { parseFormSchema, prefillTables } from '@/lib/forms/schema';
@@ -58,11 +61,23 @@ export default async function ClientDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ created?: string; imported?: string; person_removed?: string }>;
+  searchParams: Promise<{
+    created?: string;
+    imported?: string;
+    person_removed?: string;
+    business_created?: string;
+    access_failed?: string;
+  }>;
 }) {
   await requireAdmin();
   const { id } = await params;
-  const { created, imported, person_removed: personRemoved } = await searchParams;
+  const {
+    created,
+    imported,
+    person_removed: personRemoved,
+    business_created: businessCreated,
+    access_failed: accessFailed,
+  } = await searchParams;
   if (!UUID_RE.test(id)) notFound();
 
   const db = serviceSupabase();
@@ -90,6 +105,27 @@ export default async function ClientDetailPage({
     ]);
   if (!client) notFound();
 
+  // A business is filed under an individual client (its household); the family view shows
+  // the household, its businesses and who can see which.
+  const isBusiness = client.kind === 'business';
+  const householdId = isBusiness ? client.parent_client_id : client.id;
+  const family = householdId ? await familyOverview(householdId) : null;
+  const household = isBusiness
+    ? (family?.accounts.find((a) => a.id === householdId) ?? null)
+    : null;
+  const { data: parentFolder } =
+    isBusiness && householdId
+      ? await db
+          .from('clients')
+          .select('sharepoint_folder_path')
+          .eq('id', householdId)
+          .maybeSingle()
+      : { data: null };
+  const businesses = family?.accounts.filter((a) => a.kind === 'business') ?? [];
+  const title = isBusiness
+    ? (client.business_name ?? 'Business')
+    : `${client.first_name} ${client.last_name}`;
+
   const open = (requests ?? []).filter((r) => r.status !== 'accepted');
   const done = (requests ?? []).filter((r) => r.status === 'accepted');
   const currentYear = Number(firmDateStamp(new Date()).slice(0, 4));
@@ -101,11 +137,30 @@ export default async function ClientDetailPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`${client.first_name} ${client.last_name}`}
+        title={title}
         description={
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={status.tone}>{status.label}</Badge>
-            <span>{client.email}</span>
+            {isBusiness ? (
+              <>
+                <Badge tone="blue">Business</Badge>
+                {household ? (
+                  <span>
+                    Part of{' '}
+                    <Link
+                      href={`/admin/clients/${household.id}`}
+                      className="font-medium text-brand-700 underline"
+                    >
+                      {household.name}
+                    </Link>
+                  </span>
+                ) : (
+                  <span>Not filed under a client</span>
+                )}
+              </>
+            ) : (
+              <span>{client.email}</span>
+            )}
             {client.last_login_at ? (
               <span>· Last sign-in {formatDateTime(client.last_login_at)}</span>
             ) : null}
@@ -123,7 +178,20 @@ export default async function ClientDetailPage({
           their SharePoint folder, request documents, then send the invite.
         </Alert>
       ) : null}
-      {personRemoved ? <Alert tone="success">Removed. They can no longer sign in.</Alert> : null}
+      {businessCreated ? (
+        <Alert tone="success" title="Business added">
+          Link or create its SharePoint folder, then request documents. Its files are named after
+          the business and saved in its own folder.
+        </Alert>
+      ) : null}
+      {accessFailed ? (
+        <Alert tone="warning">
+          Some people could not be given access. Check People who can sign in below.
+        </Alert>
+      ) : null}
+      {personRemoved ? (
+        <Alert tone="success">Removed. They no longer see this account.</Alert>
+      ) : null}
       {archived ? (
         <Alert tone="warning" title="Archived">
           This client cannot sign in or see any requests.
@@ -181,8 +249,11 @@ export default async function ClientDetailPage({
                   Or create a new folder
                 </h3>
                 <p className="mb-2 text-sm text-neutral-600">
-                  Creates “{client.last_name}, {client.first_name}” with Individual (ID, Tax
-                  Returns, Income Documents), Businesses and Dependents.
+                  {isBusiness
+                    ? parentFolder?.sharepoint_folder_path
+                      ? `Creates “${client.business_name}” in ${parentFolder.sharepoint_folder_path}/Businesses.`
+                      : `Creates “${client.business_name}” in the client folders root. Link ${household?.name ?? 'the client'}'s folder first to file it under their Businesses folder.`
+                    : `Creates “${client.last_name}, ${client.first_name}” with Individual (ID, Tax Returns, Income Documents), Businesses and Dependents.`}
                 </p>
                 <ActionButtonForm
                   action={createFolderAction}
@@ -196,95 +267,189 @@ export default async function ClientDetailPage({
         </Card>
 
         <Card>
-          <h2 className="mb-4 text-lg font-semibold text-brand-900">Profile</h2>
-          <ClientForm
-            action={updateClientAction}
-            submitLabel="Save changes"
-            values={{
-              id: client.id,
-              first_name: client.first_name,
-              last_name: client.last_name,
-              email: client.email,
-              phone: client.phone,
-              entity_types: client.entity_types,
-            }}
-          />
-          <div className="mt-6 space-y-3 border-t border-neutral-100 pt-4">
-            <h3 className="text-sm font-semibold text-neutral-800">Notion and Lead Alchemist</h3>
-            {sync ? (
-              <>
-                <ul className="space-y-1 text-sm">
-                  <li className="flex flex-wrap items-center gap-2">
-                    <span className="w-28 text-neutral-600">Notion</span>
-                    {client.notion_page_id ? (
-                      <a
-                        href={notionPageUrl(client.notion_page_id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-brand-700 hover:underline"
-                      >
-                        Linked · Open ↗
-                      </a>
-                    ) : (
-                      <span className="text-neutral-500">Not linked</span>
-                    )}
-                  </li>
-                  <li className="flex flex-wrap items-center gap-2">
-                    <span className="w-28 text-neutral-600">Lead Alchemist</span>
-                    {client.ghl_contact_id ? (
-                      <span className="font-medium text-emerald-800">Linked</span>
-                    ) : (
-                      <span className="text-neutral-500">Not linked</span>
-                    )}
-                  </li>
-                </ul>
-                <p className="text-xs text-neutral-500">
-                  {client.sync_state === 'error'
-                    ? `Last sync failed: ${SYNC_ERROR_MESSAGES[client.sync_error ?? ''] ?? 'unknown error'}`
-                    : client.sync_state === 'pending'
-                      ? 'Sync in progress…'
-                      : client.synced_at
-                        ? `Last synced ${formatDateTime(client.synced_at)}`
-                        : 'Not synced yet.'}
-                </p>
-                <ActionButtonForm
-                  action={syncClientAction}
-                  hidden={{ client_id: client.id }}
-                  label="Sync now"
-                  pendingLabel="Syncing…"
-                />
-              </>
-            ) : (
-              <p className="text-sm text-neutral-500">Sync is not set up yet.</p>
-            )}
-          </div>
+          <h2 className="mb-4 text-lg font-semibold text-brand-900">
+            {isBusiness ? 'Business details' : 'Profile'}
+          </h2>
+          {isBusiness ? (
+            <BusinessForm
+              action={updateBusinessAction}
+              submitLabel="Save changes"
+              hidden={{ client_id: client.id }}
+              values={{
+                business_name: client.business_name,
+                entity_type: client.entity_types[0] ?? null,
+                phone: client.phone,
+              }}
+            />
+          ) : (
+            <ClientForm
+              action={updateClientAction}
+              submitLabel="Save changes"
+              values={{
+                id: client.id,
+                first_name: client.first_name,
+                last_name: client.last_name,
+                email: client.email,
+                phone: client.phone,
+                entity_types: client.entity_types,
+              }}
+            />
+          )}
+          {isBusiness ? null : (
+            <div className="mt-6 space-y-3 border-t border-neutral-100 pt-4">
+              <h3 className="text-sm font-semibold text-neutral-800">Notion and Lead Alchemist</h3>
+              {sync ? (
+                <>
+                  <ul className="space-y-1 text-sm">
+                    <li className="flex flex-wrap items-center gap-2">
+                      <span className="w-28 text-neutral-600">Notion</span>
+                      {client.notion_page_id ? (
+                        <a
+                          href={notionPageUrl(client.notion_page_id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-brand-700 hover:underline"
+                        >
+                          Linked · Open ↗
+                        </a>
+                      ) : (
+                        <span className="text-neutral-500">Not linked</span>
+                      )}
+                    </li>
+                    <li className="flex flex-wrap items-center gap-2">
+                      <span className="w-28 text-neutral-600">Lead Alchemist</span>
+                      {client.ghl_contact_id ? (
+                        <span className="font-medium text-emerald-800">Linked</span>
+                      ) : (
+                        <span className="text-neutral-500">Not linked</span>
+                      )}
+                    </li>
+                  </ul>
+                  <p className="text-xs text-neutral-500">
+                    {client.sync_state === 'error'
+                      ? `Last sync failed: ${SYNC_ERROR_MESSAGES[client.sync_error ?? ''] ?? 'unknown error'}`
+                      : client.sync_state === 'pending'
+                        ? 'Sync in progress…'
+                        : client.synced_at
+                          ? `Last synced ${formatDateTime(client.synced_at)}`
+                          : 'Not synced yet.'}
+                  </p>
+                  <ActionButtonForm
+                    action={syncClientAction}
+                    hidden={{ client_id: client.id }}
+                    label="Sync now"
+                    pendingLabel="Syncing…"
+                  />
+                </>
+              ) : (
+                <p className="text-sm text-neutral-500">Sync is not set up yet.</p>
+              )}
+            </div>
+          )}
           <div className="mt-6 border-t border-neutral-100 pt-4">
             <ActionButtonForm
               action={setArchivedAction}
               hidden={{ client_id: client.id, archive: archived ? '0' : '1' }}
-              label={archived ? 'Restore client' : 'Archive client'}
+              label={
+                archived
+                  ? isBusiness
+                    ? 'Restore business'
+                    : 'Restore client'
+                  : isBusiness
+                    ? 'Archive business'
+                    : 'Archive client'
+              }
               variant={archived ? 'secondary' : 'danger'}
               confirm={
                 archived
                   ? undefined
-                  : 'Archive this client? They will no longer be able to sign in.'
+                  : isBusiness
+                    ? 'Archive this business? Nobody will see it in the portal. People keep their other accounts.'
+                    : 'Archive this client? They will no longer be able to sign in.'
               }
             />
           </div>
         </Card>
       </div>
 
+      {!isBusiness && !archived ? (
+        <Card>
+          <h2 className="text-lg font-semibold text-brand-900">Businesses</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Each business has its own SharePoint folder, requests and files, and you choose who can
+            see it.
+          </p>
+          {businesses.length ? (
+            <ul className="mt-3 divide-y divide-neutral-100">
+              {businesses.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-3 py-3">
+                  <Link
+                    href={`/admin/clients/${b.id}`}
+                    className="font-medium text-brand-700 hover:underline"
+                  >
+                    {b.name}
+                  </Link>
+                  {family?.outstanding[b.id] ? (
+                    <Badge tone="amber">{family.outstanding[b.id]} outstanding</Badge>
+                  ) : (
+                    <Badge tone="green">Nothing outstanding</Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-neutral-500">No businesses yet.</p>
+          )}
+          <details className="mt-4 rounded-xl border border-neutral-200 p-4">
+            <summary className="cursor-pointer font-medium text-brand-900">Add a business</summary>
+            <div className="mt-3">
+              <BusinessForm
+                action={createBusinessAction}
+                submitLabel="Add business"
+                hidden={{ parent_client_id: client.id }}
+                people={people.map((p) => ({
+                  id: p.id,
+                  email: p.email,
+                  name: `${p.first_name} ${p.last_name}`.trim() || p.email,
+                  primary: p.role === 'primary',
+                }))}
+              />
+            </div>
+          </details>
+        </Card>
+      ) : null}
+
+      {family && family.accounts.length > 1 && family.people.length ? (
+        <Card>
+          <h2 className="text-lg font-semibold text-brand-900">Who sees what</h2>
+          <p className="mt-1 mb-4 text-sm text-neutral-600">
+            Everyone with access to {family.accounts[0]!.name} or any of their businesses. To add
+            someone new, use Add someone on the account they should see.
+          </p>
+          <AccessGrid
+            action={saveAccessAction}
+            householdId={family.accounts[0]!.id}
+            accounts={family.accounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind }))}
+            people={family.people}
+            version={family.version}
+          />
+        </Card>
+      ) : null}
+
       <Card>
         <h2 className="text-lg font-semibold text-brand-900">People who can sign in</h2>
         <p className="mt-1 text-sm text-neutral-600">
-          The client and anyone they rely on, such as an office manager or a spouse. Each person
-          signs in on their own and sees every request for this client. The main contact can also
-          add and remove people from inside the portal.
+          {isBusiness
+            ? 'The owners and anyone they rely on, such as a business partner or bookkeeper. Each person signs in on their own and sees every request for this business. Someone added here sees only this business unless they are given others.'
+            : 'The client and anyone they rely on, such as an office manager or a spouse. Each person signs in on their own and sees every request for this client.'}{' '}
+          The main contact can also add and remove people from inside the portal. View as shows the
+          portal exactly as that person sees it, read only.
         </p>
         <div className="mt-3">
           {people.length ? (
             <PeopleList
               people={people}
+              viewAs={!archived}
               actions={{
                 invite: invitePersonAction,
                 remove: removePersonAction,
@@ -293,7 +458,9 @@ export default async function ClientDetailPage({
               }}
             />
           ) : (
-            <EmptyState title="Nobody can sign in for this client yet" />
+            <EmptyState
+              title={`Nobody can sign in for this ${isBusiness ? 'business' : 'client'} yet`}
+            />
           )}
         </div>
         {!archived ? (
@@ -328,7 +495,8 @@ export default async function ClientDetailPage({
         {!client.sharepoint_folder_id && open.length ? (
           <div className="mb-4">
             <Alert tone="warning">
-              The client cannot upload until a SharePoint folder is linked.
+              {isBusiness ? 'Nobody can upload for this business' : 'The client cannot upload'}{' '}
+              until a SharePoint folder is linked.
             </Alert>
           </div>
         ) : null}
@@ -448,7 +616,8 @@ export default async function ClientDetailPage({
                 id: t.id,
                 name: t.name,
                 requiresYear: t.requires_year,
-                needsBusiness: subfolderNeedsBusiness(t.target_subfolder),
+                // A business account's requests are for that business automatically.
+                needsBusiness: !isBusiness && subfolderNeedsBusiness(t.target_subfolder),
                 isForm: t.kind === 'form',
                 prefillTables: parsedForm?.ok ? prefillTables(parsedForm.schema) : [],
               };

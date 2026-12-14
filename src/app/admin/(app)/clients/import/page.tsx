@@ -67,7 +67,9 @@ export default async function ImportClientPage({
     .filter((v): v is string => !!v);
   const [byEmail, byNotion, byGhl] = candidates.length
     ? await Promise.all([
-        emails.length ? db.from('clients').select('id, email').in('email', emails) : { data: [] },
+        emails.length
+          ? db.from('clients').select('id, email').eq('kind', 'individual').in('email', emails)
+          : { data: [] },
         notionIds.length
           ? db.from('clients').select('id, notion_page_id').in('notion_page_id', notionIds)
           : { data: [] },
