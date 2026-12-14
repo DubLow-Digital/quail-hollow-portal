@@ -27,7 +27,7 @@ Entra) by name only, never their values.
   use: the **Dependent Card** (one card per dependent: legal name, date of birth, Social
   Security number and relationship) and the **Check Register** (when Aleida requests it she
   pastes the check number, date and amount from Excel or picks a CSV file; the client fills in
-  who each check was paid to and what it was for). ([#PR](https://github.com/DubLow-Digital/quail-hollow-portal/pull/PR))
+  who each check was paid to and what it was for). ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
 
 ### Security
 
@@ -36,13 +36,13 @@ Entra) by name only, never their values.
   only into the PDF that is sent to SharePoint. They are never saved in a draft, sent to the
   portal's server, stored in its database, logged or emailed, and the same goes for any answer
   Aleida marks Protected. The office's rows and the client's draft are removed when Aleida
-  accepts a form, and clients cannot read either one directly. ([#PR](https://github.com/DubLow-Digital/quail-hollow-portal/pull/PR))
+  accepts a form, and clients cannot read either one directly. ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
 
 ### Operations
 
 - **Database update for forms.** Run `supabase/update-2026-12-14-forms.sql` once in the Supabase
   SQL editor before this change is merged. It is safe to run twice, and its last table shows the
-  two forms and whether an existing check register type was turned into the form. ([#PR](https://github.com/DubLow-Digital/quail-hollow-portal/pull/PR))
+  two forms and whether an existing check register type was turned into the form. ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
 
 ## 2026-12-09
 

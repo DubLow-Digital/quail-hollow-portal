@@ -40,7 +40,7 @@ Added Nov 18 (in review): **continue on your phone**. A client signed in on a co
 a QR code on an open item; the phone opens that item, signed in for that item only (30 minutes
 at most), and the computer shows when the file arrives (`docs/security-summary.md`).
 
-Added Dec 14 (in review): **forms**. A document type can be a form Aleida builds in admin
+Added Dec 14 (in review, [#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13)): **forms**. A document type can be a form Aleida builds in admin
 (questions, repeating sections, tables, preview, sample PDF). Clients fill it in, drafts save as
 they go, and the submitted answers arrive in SharePoint as one PDF through the normal upload
 path. Starter forms: Dependent Card and Check Register (office rows pasted from Excel or a CSV
