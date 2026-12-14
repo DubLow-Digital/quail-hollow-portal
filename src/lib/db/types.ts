@@ -6,6 +6,7 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type ClientStatus = 'invited' | 'active' | 'archived';
+export type ClientKind = 'individual' | 'business';
 export type RequestStatus = 'requested' | 'uploaded' | 'accepted' | 'redo';
 export type UploadStatus = 'pending' | 'complete' | 'failed';
 export type ActorType = 'client' | 'admin' | 'system';
@@ -57,6 +58,9 @@ export type Database = {
           phone: string | null;
           entity_types: EntityType[];
           status: ClientStatus;
+          kind: ClientKind;
+          business_name: string | null;
+          parent_client_id: string | null;
           sharepoint_drive_id: string | null;
           sharepoint_folder_id: string | null;
           sharepoint_folder_path: string | null;
@@ -80,6 +84,9 @@ export type Database = {
           phone?: string | null;
           entity_types?: EntityType[];
           status?: ClientStatus;
+          kind?: ClientKind;
+          business_name?: string | null;
+          parent_client_id?: string | null;
           sharepoint_drive_id?: string | null;
           sharepoint_folder_id?: string | null;
           sharepoint_folder_path?: string | null;
@@ -96,7 +103,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: Partial<Database['public']['Tables']['clients']['Insert']>;
-        Relationships: [];
+        Relationships: [Rel<'clients_parent_client_id_fkey', 'parent_client_id', 'clients'>];
       };
       document_types: {
         Row: {
