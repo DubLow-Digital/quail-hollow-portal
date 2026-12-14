@@ -1091,7 +1091,12 @@ test('Todd switches to the business, and its file is named after it and lands in
     ),
     JSON.stringify(all.map((f) => f.path)),
   ).toBeTruthy();
-  await expect(page.getByRole('link', { name: 'Back to my list' })).toHaveAttribute(
+  // Both the top link and the success button go back to the business's list.
+  await expect(page.getByRole('link', { name: 'Back to my list', exact: true })).toHaveAttribute(
+    'href',
+    `/?account=${biz.id}`,
+  );
+  await expect(page.getByRole('link', { name: '← Back to my list' })).toHaveAttribute(
     'href',
     `/?account=${biz.id}`,
   );
