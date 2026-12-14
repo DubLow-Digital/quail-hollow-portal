@@ -47,6 +47,15 @@ path. Starter forms: Dependent Card and Check Register (office rows pasted from 
 when requesting). SSNs and Protected answers stay in the browser and the PDF only
 (`docs/security-summary.md`). Before merging, run `supabase/update-2026-12-14-forms.sql`.
 
+Added Dec 14 (in review, [#14](https://github.com/DubLow-Digital/quail-hollow-portal/pull/14), stacked on #13): **businesses as accounts, and view as**.
+A business is its own account (`clients.kind = 'business'`), filed under an individual client,
+with its own SharePoint folder (`{client folder}/Businesses/{name}` or linked), requests and
+files named after the business. People get access per account (one `client_users` row per
+account, one sign-in shared by all of a person's rows, checked by the database); RLS reads use
+`private.current_client_ids()`. Clients with more than one account get a switcher; admins get a
+"Who sees what" grid per family and a read-only, audited **View as** for any person. Before
+merging (after the forms SQL), run `supabase/update-2026-12-15-business-accounts.sql`.
+
 ### Tests
 
 - `npm test`: unit tests; `npm run test:db`: RLS and database tests on Postgres 16;
@@ -61,7 +70,10 @@ when requesting). SSNs and Protected answers stay in the browser and the PDF onl
   documents, no duplicates), client isolation (page, API and direct database),
   accept, file browser, audit trail, Connect SharePoint, forms (build a form, request it with
   pasted rows, client draft with no SSN stored, submit as a PDF, locked, redo, accept clears the
-  rows and draft), and no upload links, codes or SSNs stored.
+  rows and draft), a business account (own folder under the client's Businesses folder, file
+  named after the business, account switcher, a partner who sees only the business, page and
+  direct database checks, view as read only and audited, access removed from the grid), and no
+  upload links, codes or SSNs stored.
 - Lighthouse mobile, `/login` and `/admin/signin`: performance 99, accessibility 100.
 
 ## Production setup

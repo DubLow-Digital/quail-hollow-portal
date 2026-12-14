@@ -70,7 +70,21 @@ A submitted form is locked until Aleida asks for a redo; the client then re-ente
   owner, an office manager, a spouse). Aleida adds and removes them; the client's main contact
   can also add and remove people for their own client. Each person signs in with their own
   email and sees every request for that client. Uploads record who sent them. Public sign-up
-  is disabled. Removing a person deletes their sign-in account, which ends every session.
+  is disabled. Removing a person's last access deletes their sign-in account, which ends every
+  session.
+- **Businesses and access per account:** a client's businesses are separate accounts, each
+  with its own SharePoint folder, requests and files. Access is given per account: the owner
+  can be given their own documents and all their businesses, a spouse only the ones they share,
+  a business partner only that business. A person has one sign-in for all the accounts they
+  were given, and the database checks that every one of their access records uses that same
+  sign-in. What a signed-in person can read is worked out in the database from those records
+  (row level security), so a partner cannot read the owner's personal requests or any other
+  account, even by calling the database directly; automated tests prove this.
+- **View as (admins only):** an admin can see the portal exactly as one person sees it, to
+  answer a question or check what they were asked for. It needs an admin sign-in, is read only
+  (it cannot upload, submit forms or change people), shows a banner while it is on, does not
+  show the person's unsent form answers, and every view is written to the audit log
+  (`admin.viewed_as`, with IDs only).
 - **Clients sign in with one of:** Google or Microsoft (their own account, so their provider's
   MFA applies; only a verified email that belongs to an approved user is accepted, and
   Microsoft work accounts must have a domain-verified email); a passkey (Face ID, fingerprint
@@ -89,8 +103,8 @@ A submitted form is locked until Aleida asks for a redo; the client then re-ente
   make codes of its own) and ends after 30 minutes at most. Making and using codes is rate
   limited and recorded in the audit log (`client.phone_handoff_created`, and `client.login`
   with method `phone_handoff`).
-- **Data access:** each signed-in person can read only their own client's record, requests and
-  uploads. This is enforced in the database itself (row level security) and covered by
+- **Data access:** each signed-in person can read only the records, requests and uploads of the
+  accounts they were given. This is enforced in the database itself (row level security) and covered by
   automated tests that prove a person cannot read another client's data. Nobody can change a
   record directly.
 - **Sessions** end after 30 minutes without activity or 12 hours in total, whichever comes first.
@@ -107,6 +121,7 @@ A submitted form is locked until Aleida asks for a redo; the client then re-ente
   access to one SharePoint site only. It cannot read or write any other site, mailbox or
   OneDrive. A verification script proves this.
 - **Archiving** a client immediately blocks their sign-in and hides all of their requests.
+  Archiving a business hides it from everyone; people keep their other accounts.
 
 ### Notion and Lead Alchemist sync
 
