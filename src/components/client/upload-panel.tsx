@@ -37,6 +37,7 @@ export function UploadPanel({
   maxMb,
   requiresFrontBack = false,
   onPhone = false,
+  listHref = '/',
 }: {
   requestId: string;
   documentName: string;
@@ -46,6 +47,8 @@ export function UploadPanel({
   requiresFrontBack?: boolean;
   /** Signed in on a phone from a "continue on your phone" code (this item only). */
   onPhone?: boolean;
+  /** Where "Back to my list" goes (the checklist of this request's account). */
+  listHref?: string;
 }) {
   const router = useRouter();
   const photoInput = useRef<HTMLInputElement>(null);
@@ -265,7 +268,7 @@ export function UploadPanel({
         </p>
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
           {onPhone ? null : (
-            <Link href="/" className={buttonClass('primary', 'lg')}>
+            <Link href={listHref} className={buttonClass('primary', 'lg')}>
               Back to my list
             </Link>
           )}

@@ -28,6 +28,19 @@ Entra) by name only, never their values.
   Security number and relationship) and the **Check Register** (when Aleida requests it she
   pastes the check number, date and amount from Excel or picks a CSV file; the client fills in
   who each check was paid to and what it was for). ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
+- **Businesses as their own accounts, and people on several of them.** On a client's page Aleida
+  can add each of their businesses. A business gets its own SharePoint folder (created in the
+  client's Businesses folder, or linked to one that already exists), its own requests, and its
+  files are named after the business (for example `SandbarOutfittersLlc_EINLetter_<date>.pdf`).
+  Aleida chooses who sees each one, either on the business's page or in one "Who sees what"
+  grid for the whole family: an owner can see their own documents and all their businesses, a
+  spouse only the businesses they share, and a business partner only that one business. Each
+  person keeps one sign-in; when they can see more than one account, the portal shows a
+  switcher with how much each one still needs. A business's main contact manages its people
+  from the People page. [#14](https://github.com/DubLow-Digital/quail-hollow-portal/pull/14)
+- **View as.** From any client's people list Aleida can open the portal exactly as that person
+  sees it: their accounts, checklist and requests. It is read only (no upload, form or people
+  controls), shows a banner while it is on, and every view is recorded in the audit log. [#14](https://github.com/DubLow-Digital/quail-hollow-portal/pull/14)
 
 ### Security
 
@@ -37,12 +50,21 @@ Entra) by name only, never their values.
   portal's server, stored in its database, logged or emailed, and the same goes for any answer
   Aleida marks Protected. The office's rows and the client's draft are removed when Aleida
   accepts a form, and clients cannot read either one directly. ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
+- **Access is per account.** The database now decides what each person can read from the
+  accounts they were given, one by one, so a business partner cannot read the owner's personal
+  requests or another business's, even straight from the database API (covered by new
+  database and end-to-end tests). Removing someone's last access ends their sign-in. View as is
+  for signed-in admins only and is audited (`admin.viewed_as`). [#14](https://github.com/DubLow-Digital/quail-hollow-portal/pull/14)
 
 ### Operations
 
 - **Database update for forms.** Run `supabase/update-2026-12-14-forms.sql` once in the Supabase
   SQL editor before this change is merged. It is safe to run twice, and its last table shows the
   two forms and whether an existing check register type was turned into the form. ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
+- **Database update for business accounts.** After the forms update, run
+  `supabase/update-2026-12-15-business-accounts.sql` once in the Supabase SQL editor before
+  this change is merged. It is safe to run twice; its last table counts accounts by kind and
+  people with more than one account. [#14](https://github.com/DubLow-Digital/quail-hollow-portal/pull/14)
 
 ## 2026-12-11
 

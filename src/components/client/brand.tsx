@@ -31,11 +31,11 @@ export function BrandLogo({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
   return <img src={LOGO_HORIZONTAL} alt={FIRM_LEGAL_NAME} className={cx(height, 'w-auto')} />;
 }
 
-export function ClientHeader({ right }: { right?: ReactNode }) {
+export function ClientHeader({ right, homeHref = '/' }: { right?: ReactNode; homeHref?: string }) {
   return (
     <header className="border-b border-accent-400/40 bg-white">
       <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
-        <Link href="/" prefetch={false}>
+        <Link href={homeHref} prefetch={false}>
           <BrandLogo />
         </Link>
         {right}

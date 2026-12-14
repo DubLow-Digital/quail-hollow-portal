@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { requireClient } from '@/lib/auth/client';
+import { accountFor, requireClient } from '@/lib/auth/client';
 import { serviceSupabase } from '@/lib/supabase/admin';
 import { UUID_RE } from '@/lib/actions';
 import { REQUEST_STATUS, formatDate, formatDateTime } from '@/lib/status';
@@ -31,7 +31,8 @@ export default async function RequestPage({
   const { id } = await params;
   const { file: fileNotice } = await searchParams;
   if (!UUID_RE.test(id)) notFound();
-  const { client, user, supabase, phoneRequestId } = await requireClient({ allowPhone: true });
+  const ctx = await requireClient({ allowPhone: true });
+  const { supabase, phoneRequestId } = ctx;
   // A phone from a "continue on your phone" code may open its own item only.
   if (phoneRequestId && phoneRequestId !== id) redirect(`/request/${phoneRequestId}`);
   const onPhone = Boolean(phoneRequestId);
@@ -40,16 +41,22 @@ export default async function RequestPage({
   const { data: req } = await supabase
     .from('document_requests')
     .select(
-      'id, status, tax_year, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
+      'id, client_id, status, tax_year, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
     )
     .eq('id', id)
     .maybeSingle();
   if (!req || !req.document_types) notFound();
+  // The account this request belongs to (one of the person's own, or row level security
+  // would not have returned it).
+  const account = accountFor(ctx, req.client_id);
+  if (!account) notFound();
+  const listHref = `/?account=${account.id}`;
+  const isBusiness = account.kind === 'business';
 
   const { data: folder } = await serviceSupabase()
     .from('clients')
     .select('sharepoint_folder_id')
-    .eq('id', client.id)
+    .eq('id', account.id)
     .maybeSingle();
   const ready = Boolean(folder?.sharepoint_folder_id);
 
@@ -80,13 +87,13 @@ export default async function RequestPage({
         .from('document_requests')
         .select('form_prefill')
         .eq('id', req.id)
-        .eq('client_id', client.id)
+        .eq('client_id', account.id)
         .maybeSingle(),
       db
         .from('form_drafts')
         .select('data, updated_at')
         .eq('request_id', req.id)
-        .eq('client_id', client.id)
+        .eq('client_id', account.id)
         .maybeSingle(),
     ]);
     const prefill = cleanPrefill(form, extra?.form_prefill ?? null);
@@ -110,7 +117,7 @@ export default async function RequestPage({
         </p>
       ) : (
         <Link
-          href="/"
+          href={listHref}
           className="inline-flex min-h-11 items-center text-sm font-medium text-brand-700"
         >
           ← Back to my list
@@ -121,7 +128,12 @@ export default async function RequestPage({
           <h1 className="font-serif text-2xl font-semibold text-brand-900">{title}</h1>
           <Badge tone={status.tone}>{status.client}</Badge>
         </div>
-        {req.business_name ? <p className="text-neutral-700">For {req.business_name}</p> : null}
+        {isBusiness || ctx.accounts.length > 1 ? (
+          <p className="text-neutral-700">For {account.name}</p>
+        ) : null}
+        {req.business_name && req.business_name !== account.name ? (
+          <p className="text-neutral-700">For {req.business_name}</p>
+        ) : null}
         {req.due_date ? (
           <p className="text-sm text-neutral-600">Due {formatDate(req.due_date)}</p>
         ) : null}
@@ -187,10 +199,10 @@ export default async function RequestPage({
             listed={formStart.listed}
             savedAt={formStart.savedAt}
             title={type.name}
-            clientName={`${client.first_name} ${client.last_name}`}
-            businessName={req.business_name}
+            clientName={isBusiness ? account.name : `${account.first_name} ${account.last_name}`}
+            businessName={isBusiness ? null : req.business_name}
             taxYear={req.tax_year}
-            submittedBy={`${user.first_name} ${user.last_name}`.trim()}
+            submittedBy={`${ctx.person.first_name} ${ctx.person.last_name}`.trim()}
           />
         ) : (
           <Alert tone="warning" title="This form is being updated">
@@ -210,6 +222,7 @@ export default async function RequestPage({
             maxMb={type.max_mb}
             requiresFrontBack={type.requires_front_back}
             onPhone={onPhone}
+            listHref={listHref}
           />
           {onPhone ? null : <PhoneHandoff requestId={req.id} sentCount={sent.length} />}
         </>

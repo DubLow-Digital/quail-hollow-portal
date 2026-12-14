@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ActionState } from '@/lib/actions';
 import { ActionButtonForm } from '@/components/action-forms';
 import { Badge } from '@/components/ui';
@@ -25,17 +26,23 @@ const METHOD: Record<string, string> = {
 };
 
 /**
- * The people approved to sign in for a client, with the actions the viewer may take.
- * Admins see every action; a client's main contact can invite and remove others.
+ * The people approved to sign in for an account, with the actions the viewer may take.
+ * Admins see every action; an account's main contact can invite and remove others.
  */
 export function PeopleList({
   people,
   selfId,
   actions,
+  hidden = {},
+  viewAs = false,
 }: {
   people: PersonRow[];
   selfId?: string | null;
   actions: { invite: Action; remove: Action; reset?: Action; makePrimary?: Action };
+  /** Extra fields sent with every action, such as the account. */
+  hidden?: Record<string, string>;
+  /** Show the admin's read-only "View as" link for each person. */
+  viewAs?: boolean;
 }) {
   return (
     <ul className="divide-y divide-neutral-100">
@@ -60,10 +67,19 @@ export function PeopleList({
                   ? ` · Invited ${formatDateTime(p.invited_at)}`
                   : ' · Not invited yet'}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {viewAs ? (
+                <Link
+                  href={`/admin/view-as/${p.id}`}
+                  prefetch={false}
+                  className="rounded-lg px-3 py-2 text-sm font-medium text-brand-700 underline hover:bg-brand-50"
+                >
+                  View as {p.first_name || 'this person'}
+                </Link>
+              ) : null}
               <ActionButtonForm
                 action={actions.invite}
-                hidden={{ user_id: p.id }}
+                hidden={{ ...hidden, user_id: p.id }}
                 label={p.invited_at ? 'Resend invite' : 'Send invite'}
                 pendingLabel="Sending…"
                 variant="ghost"
@@ -71,7 +87,7 @@ export function PeopleList({
               {actions.makePrimary && p.role !== 'primary' ? (
                 <ActionButtonForm
                   action={actions.makePrimary}
-                  hidden={{ user_id: p.id }}
+                  hidden={{ ...hidden, user_id: p.id }}
                   label="Make main contact"
                   variant="ghost"
                 />
@@ -79,7 +95,7 @@ export function PeopleList({
               {actions.reset ? (
                 <ActionButtonForm
                   action={actions.reset}
-                  hidden={{ user_id: p.id }}
+                  hidden={{ ...hidden, user_id: p.id }}
                   label="Reset sign-in"
                   variant="ghost"
                   confirm={`Reset ${name}'s sign-in? Their password, passkeys and authenticator apps are removed and they sign out everywhere. They set up again with an emailed code.`}
@@ -88,10 +104,10 @@ export function PeopleList({
               {p.role !== 'primary' && !self ? (
                 <ActionButtonForm
                   action={actions.remove}
-                  hidden={{ user_id: p.id }}
+                  hidden={{ ...hidden, user_id: p.id }}
                   label="Remove"
                   variant="danger"
-                  confirm={`Remove ${name}? They will no longer be able to sign in.`}
+                  confirm={`Remove ${name}? They will no longer see this account.`}
                 />
               ) : null}
             </div>

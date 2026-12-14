@@ -36,7 +36,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     .from('uploads')
     .select('id, request_id, sharepoint_item_id')
     .eq('id', owned.id)
-    .eq('client_id', ctx.client.id)
+    .in(
+      'client_id',
+      ctx.accounts.map((a) => a.id),
+    )
     .eq('status', 'complete')
     .maybeSingle();
   if (!upload?.sharepoint_item_id) return notFound(request);

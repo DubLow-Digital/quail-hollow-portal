@@ -4,14 +4,34 @@ import { redirect } from 'next/navigation';
 import { appEnv } from '@/lib/env';
 import { createUserSupabase } from '@/lib/supabase/server';
 import { findSignInUserByAuthId } from '@/lib/clients/users';
-import type { ClientUserRole } from '@/lib/db/types';
+import type { ClientKind, ClientUserRole } from '@/lib/db/types';
+import { accountName, pickActiveAccount, sortAccounts } from '@/lib/clients/accounts';
 import { CLIENT_SESSION_COOKIE, checkClientSession } from './session-policy';
+
+export interface ClientAccount {
+  id: string;
+  kind: ClientKind;
+  first_name: string;
+  last_name: string;
+  email: string;
+  business_name: string | null;
+  /** "River Bend Outfitters LLC" or "Jane Smith". */
+  name: string;
+  /** This person's access row for the account, and their role on it. */
+  accessId: string;
+  role: ClientUserRole;
+}
 
 export interface ClientContext {
   /** Supabase user ID of the person signed in. */
   userId: string;
-  client: { id: string; first_name: string; last_name: string; email: string };
-  /** The approved user signed in (the owner, an office manager, a spouse...). */
+  /** The person signed in. `id` is their oldest access row (used in the audit log). */
+  person: { id: string; first_name: string; last_name: string; email: string };
+  /** Every account this person may see: their household and/or businesses. Never empty. */
+  accounts: ClientAccount[];
+  /** The account shown right now (asked for, else the first). */
+  client: ClientAccount;
+  /** The person's access row on the account shown right now. */
   user: { id: string; first_name: string; last_name: string; email: string; role: ClientUserRole };
   supabase: Awaited<ReturnType<typeof createUserSupabase>>;
   /**
@@ -24,13 +44,15 @@ export interface ClientContext {
 export interface ClientOptions {
   /** Also accept a phone session (one request only). Callers must then respect phoneRequestId. */
   allowPhone?: boolean;
+  /** The account to show, when the person may see it (from ?account=). */
+  account?: string | null;
 }
 
 /**
- * The signed-in client, or null. Validates the Supabase session with the Auth server, the
+ * The signed-in person, or null. Validates the Supabase session with the Auth server, the
  * portal session cookie (full sign-in, idle and absolute limits), and that this person is a
- * current approved user of an active client. Data reads through `supabase` are limited by
- * RLS, which also requires the session to have been approved after a full sign-in.
+ * current approved user of at least one active account. Data reads through `supabase` are
+ * limited by RLS to the person's own accounts, and only after a full sign-in.
  */
 export async function getClient(options: ClientOptions = {}): Promise<ClientContext | null> {
   const cookieStore = await cookies();
@@ -48,32 +70,61 @@ export async function getClient(options: ClientOptions = {}): Promise<ClientCont
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user || data.user.id !== check.session.uid) return null;
 
-  const { data: client } = await supabase
-    .from('clients')
-    .select('id, first_name, last_name, email, status')
-    .maybeSingle();
-  if (!client || client.status === 'archived') return null;
-  const user = await findSignInUserByAuthId(data.user.id);
-  if (!user || user.client_id !== client.id) return null;
+  const [{ data: rows }, person] = await Promise.all([
+    supabase
+      .from('clients')
+      .select('id, first_name, last_name, email, status, kind, business_name'),
+    findSignInUserByAuthId(data.user.id),
+  ]);
+  if (!person || !rows) return null;
+  // Both sides must agree: what row level security returns, and the person's current rows.
+  const accounts = sortAccounts(
+    rows.flatMap((c): ClientAccount[] => {
+      const access = person.access.find((a) => a.client_id === c.id);
+      if (!access || c.status === 'archived') return [];
+      return [
+        {
+          id: c.id,
+          kind: c.kind,
+          first_name: c.first_name,
+          last_name: c.last_name,
+          email: c.email,
+          business_name: c.business_name,
+          name: accountName(c),
+          accessId: access.id,
+          role: access.role,
+        },
+      ];
+    }),
+  );
+  const client = pickActiveAccount(accounts, options.account);
+  if (!client) return null;
 
   return {
     userId: data.user.id,
-    user: {
-      id: user.id,
-      first_name: user.first_name,
-      last_name: user.last_name,
-      email: user.email,
-      role: user.role,
+    person: {
+      id: person.id,
+      first_name: person.first_name,
+      last_name: person.last_name,
+      email: person.email,
     },
-    client: {
-      id: client.id,
-      first_name: client.first_name,
-      last_name: client.last_name,
-      email: client.email,
+    accounts,
+    client,
+    user: {
+      id: client.accessId,
+      first_name: person.first_name,
+      last_name: person.last_name,
+      email: person.email,
+      role: client.role,
     },
     supabase,
     phoneRequestId,
   };
+}
+
+/** The account (with this person's access) a request or upload belongs to, if they may see it. */
+export function accountFor(ctx: ClientContext, clientId: string): ClientAccount | null {
+  return ctx.accounts.find((a) => a.id === clientId) ?? null;
 }
 
 export async function requireClient(options: ClientOptions = {}): Promise<ClientContext> {

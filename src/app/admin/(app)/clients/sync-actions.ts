@@ -102,6 +102,7 @@ export async function importClientAction(_prev: ActionState, form: FormData): Pr
       .from('clients')
       .select('id')
       .eq(column, value)
+      .eq('kind', 'individual')
       .maybeSingle();
     if (existing) return { ok: false, message: 'This person is already in the portal.' };
   }
@@ -111,8 +112,13 @@ export async function importClientAction(_prev: ActionState, form: FormData): Pr
     .select('id')
     .eq('email', email.data)
     .neq('status', 'removed')
-    .maybeSingle();
-  if (taken) return { ok: false, message: 'This email can already sign in for another client.' };
+    .limit(1);
+  if (taken?.length)
+    return {
+      ok: false,
+      message:
+        'This email can already sign in for another account. Add them with Add client instead.',
+    };
 
   const { data, error } = await db
     .from('clients')

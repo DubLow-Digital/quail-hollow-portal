@@ -256,12 +256,12 @@ describe('approved users and full sign-in', () => {
     expect(codes).toEqual(['42501', '42501', '42501']);
   });
 
-  it('an email belongs to one current approved user', async () => {
+  it('an email has one current approved user per client', async () => {
     const code = await asRole(client, 'service_role', null, (q) =>
       errorCode(
         q,
-        `insert into client_users (client_id, email) values ($1, 'office.manager@example.test')`,
-        [ids.client_Pat],
+        `insert into client_users (client_id, email, auth_user_id) values ($1, 'office.manager@example.test', $2)`,
+        [ids.client_Test, USER_A_MEMBER],
       ),
     );
     expect(code).toBe('23505');

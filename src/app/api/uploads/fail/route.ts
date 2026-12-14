@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { getClient } from '@/lib/auth/client';
+import { accountFor, getClient } from '@/lib/auth/client';
 import { assertSameOrigin } from '@/lib/security/origin';
 import { serviceSupabase } from '@/lib/supabase/admin';
 import { metaFromHeaders } from '@/lib/request-meta';
@@ -24,16 +24,19 @@ export async function POST(request: NextRequest) {
     .from('uploads')
     .update({ status: 'failed', failure_reason: `client_${parsed.data.reason}` })
     .eq('id', parsed.data.uploadId)
-    .eq('client_id', ctx.client.id)
+    .in(
+      'client_id',
+      ctx.accounts.map((a) => a.id),
+    )
     .eq('status', 'pending');
   // A phone session may only touch uploads for its own request.
   if (ctx.phoneRequestId) query = query.eq('request_id', ctx.phoneRequestId);
-  const { data } = await query.select('id, request_id').maybeSingle();
+  const { data } = await query.select('id, request_id, client_id').maybeSingle();
 
   if (data) {
     await audit({
       actorType: 'client',
-      actorId: ctx.user.id,
+      actorId: accountFor(ctx, data.client_id)?.accessId ?? ctx.person.id,
       action: 'upload.failed',
       targetType: 'upload',
       targetId: data.id,

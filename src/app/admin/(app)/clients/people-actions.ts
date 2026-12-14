@@ -51,7 +51,7 @@ export async function addPersonAction(_prev: ActionState, form: FormData): Promi
     metadata: { client: clientId },
     meta: await requestMeta(),
   });
-  let message = `${parsed.data.first_name} can now sign in for this client.`;
+  let message = `${parsed.data.first_name} can now see this account.`;
   if (str(form, 'send_invite') === '1') {
     const sent = await notifyInvite({ actorType: 'admin', actorId: admin.aid }, result.userId);
     message += sent ? ' Invite sent.' : ' The invite could not be sent; try Send invite.';

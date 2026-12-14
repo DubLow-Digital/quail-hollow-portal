@@ -87,6 +87,7 @@ export async function autoInvite(
       .from('clients')
       .select(CLIENT_COLUMNS)
       .eq(column, value)
+      .eq('kind', 'individual')
       .maybeSingle();
     if (error) throw new AutoInviteUnavailable(error.code);
     if (data) {
@@ -178,14 +179,16 @@ async function addClient(
   const phone = phoneSchema.safeParse(input.phone ?? '');
   const db = serviceSupabase();
 
+  // Someone who can already sign in (say, as a business partner) is left for the office to
+  // add by hand: an automatic run never widens what an existing person can see.
   const { data: taken, error: takenError } = await db
     .from('client_users')
     .select('id')
     .eq('email', ids.email)
     .neq('status', 'removed')
-    .maybeSingle();
+    .limit(1);
   if (takenError) throw new AutoInviteUnavailable(takenError.code);
-  if (taken) return { reason: 'email_taken' };
+  if (taken?.length) return { reason: 'email_taken' };
 
   const { data, error } = await db
     .from('clients')

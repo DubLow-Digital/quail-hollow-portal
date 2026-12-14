@@ -11,6 +11,7 @@ import { updateAuthEmail } from '@/lib/clients/auth-user';
 import { addApprovedUser, setClientSignInBlocked } from '@/lib/clients/manage-users';
 import {
   FolderLinkError,
+  createBusinessFolder,
   createStandardClientFolder,
   resolveFolderUnderRoot,
 } from '@/lib/graph/client-folders';
@@ -61,20 +62,12 @@ export async function createClientAction(_prev: ActionState, form: FormData): Pr
     .from('clients')
     .select('id')
     .eq('email', parsed.data.email)
+    .eq('kind', 'individual')
     .maybeSingle();
   if (dupe)
     return { ok: false, fieldErrors: { email: 'A client with this email already exists.' } };
-  const { data: taken } = await db
-    .from('client_users')
-    .select('id')
-    .eq('email', parsed.data.email)
-    .neq('status', 'removed')
-    .maybeSingle();
-  if (taken)
-    return {
-      ok: false,
-      fieldErrors: { email: 'This email can already sign in for another client.' },
-    };
+  // Someone who already signs in for another account (say, a business partner) keeps that
+  // one sign-in; this client is added to what they can see.
 
   const { data, error } = await db
     .from('clients')
@@ -125,21 +118,23 @@ export async function updateClientAction(_prev: ActionState, form: FormData): Pr
 
   const { data: current } = await db
     .from('clients')
-    .select('id, email')
+    .select('id, email, kind')
     .eq('id', clientId)
     .maybeSingle();
-  if (!current) return { ok: false, message: 'Unknown client.' };
+  if (!current || current.kind !== 'individual') return { ok: false, message: 'Unknown client.' };
 
   if (parsed.data.email !== current.email) {
     const { data: dupe } = await db
       .from('clients')
       .select('id')
       .eq('email', parsed.data.email)
+      .eq('kind', 'individual')
       .neq('id', clientId)
       .maybeSingle();
     if (dupe)
       return { ok: false, fieldErrors: { email: 'Another client already uses this email.' } };
-    // The approved user who signs in with the old email moves to the new one.
+    // The person who signs in with the old email moves to the new one, on every account
+    // they can see (their household and any businesses).
     const { data: person } = await db
       .from('client_users')
       .select('id, auth_user_id')
@@ -148,13 +143,11 @@ export async function updateClientAction(_prev: ActionState, form: FormData): Pr
       .neq('status', 'removed')
       .maybeSingle();
     if (person) {
-      const { data: taken } = await db
+      const { count: taken } = await db
         .from('client_users')
-        .select('id')
+        .select('id', { count: 'exact', head: true })
         .eq('email', parsed.data.email)
-        .neq('status', 'removed')
-        .neq('id', person.id)
-        .maybeSingle();
+        .neq('status', 'removed');
       if (taken)
         return {
           ok: false,
@@ -165,8 +158,18 @@ export async function updateClientAction(_prev: ActionState, form: FormData): Pr
       } catch {
         return { ok: false, message: 'Could not update the sign-in email. Please try again.' };
       }
-      await db.from('client_users').update({ email: parsed.data.email }).eq('id', person.id);
+      await db
+        .from('client_users')
+        .update({ email: parsed.data.email })
+        .eq('email', current.email)
+        .neq('status', 'removed');
     }
+    // Businesses filed under this client keep the same contact email.
+    await db
+      .from('clients')
+      .update({ email: parsed.data.email })
+      .eq('parent_client_id', clientId)
+      .eq('email', current.email);
   }
 
   const { error } = await db.from('clients').update(parsed.data).eq('id', clientId);
@@ -254,7 +257,8 @@ export async function linkFolderAction(_prev: ActionState, form: FormData): Prom
     .eq('sharepoint_folder_id', folderId)
     .neq('id', clientId)
     .maybeSingle();
-  if (taken) return { ok: false, message: 'That folder is already linked to another client.' };
+  if (taken)
+    return { ok: false, message: 'That folder is already linked to another client or business.' };
 
   let folder;
   try {
@@ -294,16 +298,34 @@ export async function createFolderAction(_prev: ActionState, form: FormData): Pr
   const db = serviceSupabase();
   const { data: client } = await db
     .from('clients')
-    .select('first_name, last_name, sharepoint_folder_id')
+    .select('first_name, last_name, kind, business_name, parent_client_id, sharepoint_folder_id')
     .eq('id', clientId)
     .maybeSingle();
   if (!client) return { ok: false, message: 'Unknown client.' };
   if (client.sharepoint_folder_id)
-    return { ok: false, message: 'This client already has a folder.' };
+    return { ok: false, message: 'This account already has a folder.' };
 
   let folder;
   try {
-    folder = await createStandardClientFolder(client.first_name, client.last_name);
+    if (client.kind === 'business') {
+      // "{client folder}/Businesses/{Business name}" when the client's folder is linked.
+      const { data: parent } = client.parent_client_id
+        ? await db
+            .from('clients')
+            .select('sharepoint_folder_id, sharepoint_folder_path, sharepoint_drive_id')
+            .eq('id', client.parent_client_id)
+            .maybeSingle()
+        : { data: null };
+      const parentFolder =
+        parent?.sharepoint_folder_id &&
+        parent.sharepoint_folder_path &&
+        parent.sharepoint_drive_id === graphEnv().SP_DRIVE_ID
+          ? { folderId: parent.sharepoint_folder_id, relativePath: parent.sharepoint_folder_path }
+          : null;
+      folder = await createBusinessFolder(client.business_name ?? '', parentFolder);
+    } else {
+      folder = await createStandardClientFolder(client.first_name, client.last_name);
+    }
   } catch (err) {
     return { ok: false, message: folderErrorMessage(err) };
   }
@@ -332,7 +354,13 @@ export async function createFolderAction(_prev: ActionState, form: FormData): Pr
     meta: await requestMeta(),
   });
   revalidatePath(`/admin/clients/${clientId}`);
-  return { ok: true, message: `Created "${folder.relativePath}" with the standard subfolders.` };
+  return {
+    ok: true,
+    message:
+      client.kind === 'business'
+        ? `Created "${folder.relativePath}".`
+        : `Created "${folder.relativePath}" with the standard subfolders.`,
+  };
 }
 
 export async function unlinkFolderAction(_prev: ActionState, form: FormData): Promise<ActionState> {

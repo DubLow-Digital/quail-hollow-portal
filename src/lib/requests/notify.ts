@@ -1,4 +1,5 @@
 import 'server-only';
+import { accountName } from '@/lib/clients/accounts';
 import { appEnv } from '@/lib/env';
 import { audit } from '@/lib/audit';
 import { adminNotifyRecipients, sendEmail } from '@/lib/email/send';
@@ -126,7 +127,7 @@ export async function notifyInvite(
   const { data: user } = await db
     .from('client_users')
     .select(
-      'id, client_id, first_name, last_name, email, status, clients(first_name, last_name, email, status)',
+      'id, client_id, first_name, last_name, email, status, clients(kind, business_name, first_name, last_name, email, status)',
     )
     .eq('id', userId)
     .maybeSingle();
@@ -137,12 +138,19 @@ export async function notifyInvite(
     .select('id', { count: 'exact', head: true })
     .eq('client_id', user.client_id)
     .in('status', ['requested', 'redo']);
-  const isClientThemselves = user.email === client.email.trim().toLowerCase();
+  // A business invite always names the business, even for its owner.
+  const isBusiness = client.kind === 'business';
+  const isClientThemselves = !isBusiness && user.email === client.email.trim().toLowerCase();
   const email = inviteEmail({
     firstName: user.first_name,
     outstandingCount: count ?? 0,
     portalUrl: portalUrl(),
-    accountName: isClientThemselves ? null : `${client.first_name} ${client.last_name}`.trim(),
+    accountName: isClientThemselves
+      ? null
+      : isBusiness
+        ? client.business_name
+        : `${client.first_name} ${client.last_name}`.trim(),
+    accountIsBusiness: isBusiness,
     invitedBy: options.invitedBy ?? null,
   });
   const { ok } = await sendEmail({ to: [user.email], ...email, tag: 'invite' });
@@ -159,7 +167,7 @@ export async function notifyRedo(actor: Actor, requestId: string): Promise<boole
   const { data: request } = await serviceSupabase()
     .from('document_requests')
     .select(
-      'id, client_id, redo_note, tax_year, clients(first_name, email, status), document_types(name, requires_front_back)',
+      'id, client_id, redo_note, tax_year, business_name, clients(first_name, email, status), document_types(name, requires_front_back)',
     )
     .eq('id', requestId)
     .maybeSingle();
@@ -172,7 +180,7 @@ export async function notifyRedo(actor: Actor, requestId: string): Promise<boole
     (firstName) =>
       redoNeededEmail({
         firstName,
-        documentName: request.tax_year ? `${name} (${request.tax_year})` : name,
+        documentName: `${request.tax_year ? `${name} (${request.tax_year})` : name}${request.business_name ? ` for ${request.business_name}` : ''}`,
         note,
         portalUrl: portalUrl(),
       }),
@@ -186,7 +194,7 @@ export async function notifyNewUpload(uploadId: string): Promise<boolean> {
   const { data: upload } = await serviceSupabase()
     .from('uploads')
     .select(
-      'id, client_id, clients(first_name, last_name), document_requests(tax_year, document_types(name, requires_front_back))',
+      'id, client_id, clients(kind, business_name, first_name, last_name), document_requests(tax_year, document_types(name, requires_front_back))',
     )
     .eq('id', uploadId)
     .maybeSingle();
@@ -198,7 +206,7 @@ export async function notifyNewUpload(uploadId: string): Promise<boolean> {
     return false;
   }
   const email = newUploadEmail({
-    clientName: `${upload.clients.first_name} ${upload.clients.last_name}`,
+    clientName: accountName(upload.clients),
     documentName: documentLabel(upload.document_requests?.document_types, 'a document'),
     taxYear: upload.document_requests?.tax_year ?? null,
     adminUrl: `${appEnv().APP_BASE_URL}/admin/clients/${upload.client_id}`,

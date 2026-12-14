@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { accountName } from '@/lib/clients/accounts';
 import { requireAdmin } from '@/lib/auth/admin';
 import { serviceSupabase } from '@/lib/supabase/admin';
 import { fileSource } from '@/lib/files/source';
@@ -119,7 +120,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
           trailIds.length
             ? db
                 .from('clients')
-                .select('id, first_name, last_name, sharepoint_folder_id')
+                .select('id, kind, business_name, first_name, last_name, sharepoint_folder_id')
                 .in('sharepoint_folder_id', trailIds)
             : Promise.resolve({ data: [] }),
           fileIds.length
@@ -130,7 +131,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
             : Promise.resolve({ data: [] }),
         ])
       : [{ data: [] }, { data: [] }];
-  const owner = owners?.[0] ?? null;
+  // A business folder sits inside its client's folder: the deepest linked folder wins.
+  const owner =
+    [...(owners ?? [])].sort(
+      (a, b) =>
+        trailIds.indexOf(b.sharepoint_folder_id ?? '') -
+        trailIds.indexOf(a.sharepoint_folder_id ?? ''),
+    )[0] ?? null;
   const fromPortal = new Set((portalUploads ?? []).map((u) => u.sharepoint_item_id));
   const sample = source.mode === 'sample';
 
@@ -214,12 +221,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
 
       {owner ? (
         <p className="text-sm text-neutral-700">
-          Client:{' '}
+          {owner.kind === 'business' ? 'Business' : 'Client'}:{' '}
           <Link
             href={`/admin/clients/${owner.id}`}
             className="font-medium text-brand-700 hover:underline"
           >
-            {owner.first_name} {owner.last_name}
+            {accountName(owner)}
           </Link>
         </p>
       ) : null}

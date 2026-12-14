@@ -72,6 +72,7 @@ export async function POST(request: NextRequest) {
       .from('clients')
       .select(COLUMNS)
       .eq(column, value)
+      .eq('kind', 'individual')
       .maybeSingle();
     if (error) {
       log.error('sync.inbound_lookup_failed', { reason: error.code });

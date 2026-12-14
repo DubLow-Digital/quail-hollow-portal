@@ -81,6 +81,9 @@ test.describe('route protection', () => {
     await expect(page).toHaveURL(/\/admin\/signin\?next=%2Fadmin%2Fclients%2Fimport/);
     await page.goto('/admin/sharepoint');
     await expect(page).toHaveURL(/\/admin\/signin\?next=%2Fadmin%2Fsharepoint/);
+    // Viewing the portal as a client is for signed-in admins only.
+    await page.goto('/admin/view-as/00000000-0000-4000-8000-000000000001');
+    await expect(page).toHaveURL(/\/admin\/signin\?next=%2Fadmin%2Fview-as%2F/);
   });
 
   test('client and admin APIs refuse requests without a session', async ({ request }) => {

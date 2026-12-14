@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { getClient } from '@/lib/auth/client';
+import { accountFor, getClient } from '@/lib/auth/client';
 import { HANDOFF_TTL_MS, handoffUrl, issueHandoff } from '@/lib/auth/handoff';
 import { appEnv } from '@/lib/env';
 import { assertSameOrigin } from '@/lib/security/origin';
@@ -38,7 +38,8 @@ export async function POST(request: NextRequest) {
     .select('id, status, client_id')
     .eq('id', input.requestId)
     .maybeSingle();
-  if (!req || req.client_id !== ctx.client.id || req.status === 'accepted') {
+  const account = req ? accountFor(ctx, req.client_id) : null;
+  if (!req || !account || req.status === 'accepted') {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
 
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
   });
   await audit({
     actorType: 'client',
-    actorId: ctx.user.id,
+    actorId: account.accessId,
     action: 'client.phone_handoff_created',
     targetType: 'request',
     targetId: req.id,
