@@ -16,7 +16,7 @@ export default async function DocumentTypesPage({
   const { data: types } = await serviceSupabase()
     .from('document_types')
     .select(
-      'id, name, slug_for_filename, target_subfolder, accepted_mime, max_mb, requires_year, requires_front_back, active',
+      'id, name, slug_for_filename, target_subfolder, accepted_mime, max_mb, requires_year, requires_front_back, active, kind',
     )
     .order('sort_order')
     .order('name');
@@ -47,14 +47,21 @@ export default async function DocumentTypesPage({
                   <div className="min-w-0">
                     <p className="font-medium text-brand-900">{t.name}</p>
                     <p className="truncate text-sm text-neutral-600">
-                      {t.target_subfolder || '(client folder)'} · {t.slug_for_filename} · up to{' '}
-                      {t.max_mb} MB
+                      {t.target_subfolder || '(client folder)'} · {t.slug_for_filename}
+                      {t.kind === 'form' ? ' · sent as a PDF' : ` · up to ${t.max_mb} MB`}
                     </p>
-                    <p className="truncate text-xs text-neutral-500">
-                      {t.accepted_mime.map((m) => MIME_LABELS[m] ?? m).join(', ')}
-                    </p>
+                    {t.kind === 'form' ? (
+                      <p className="truncate text-xs text-neutral-500">
+                        The client fills in a form
+                      </p>
+                    ) : (
+                      <p className="truncate text-xs text-neutral-500">
+                        {t.accepted_mime.map((m) => MIME_LABELS[m] ?? m).join(', ')}
+                      </p>
+                    )}
                   </div>
                   <div className="flex gap-2">
+                    {t.kind === 'form' ? <Badge tone="amber">Form</Badge> : null}
                     {t.requires_year ? <Badge tone="blue">Tax year</Badge> : null}
                     {t.requires_front_back ? <Badge tone="blue">Front &amp; back</Badge> : null}
                     {t.active ? <Badge tone="green">Active</Badge> : <Badge>Inactive</Badge>}

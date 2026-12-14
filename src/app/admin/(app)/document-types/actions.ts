@@ -9,6 +9,8 @@ import { invalid, str, strs, UUID_RE, type ActionState } from '@/lib/actions';
 import { SUPPORTED_MIME_TYPES } from '@/lib/files/types';
 import { NamingTemplateError, validateNamingTemplate } from '@/lib/naming/filename';
 import { FolderPathError, validateSubfolderTemplate } from '@/lib/naming/folders';
+import { parseFormSchema } from '@/lib/forms/schema';
+import type { DocumentKind, Json } from '@/lib/db/types';
 import { requestMeta } from '@/lib/request-meta';
 import { serviceSupabase } from '@/lib/supabase/admin';
 
@@ -56,7 +58,21 @@ const schema = z.object({
   sort_order: z.coerce.number().int().min(0).max(10000),
 });
 
-function read(form: FormData) {
+/** A form is always sent as one PDF the client's browser builds. */
+const FORM_FILE_RULES = {
+  accepted_mime: ['application/pdf'],
+  max_mb: 20,
+  requires_front_back: false,
+};
+
+function read(form: FormData, kind: 'upload' | 'form') {
+  if (kind === 'form') {
+    for (const [key, value] of Object.entries(FORM_FILE_RULES)) {
+      form.delete(key);
+      for (const v of Array.isArray(value) ? value : [value])
+        form.append(key, typeof v === 'boolean' ? (v ? 'on' : '') : String(v));
+    }
+  }
   return schema.safeParse({
     name: str(form, 'name'),
     description: str(form, 'description'),
@@ -79,9 +95,53 @@ export async function saveDocumentTypeAction(
   const admin = await requireAdmin();
   const id = str(form, 'id');
   if (id && !UUID_RE.test(id)) return { ok: false, message: 'Unknown document type.' };
-  const parsed = read(form);
+  const kind: DocumentKind = str(form, 'kind') === 'form' ? 'form' : 'upload';
+  const parsed = read(form, kind);
   if (!parsed.success) return invalid(parsed.error);
+
+  let formSchema: Json | null = null;
+  if (kind === 'form') {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(str(form, 'form_schema') || 'null');
+    } catch {
+      raw = null;
+    }
+    const result = parseFormSchema(raw);
+    if (!result.ok) return { ok: false, fieldErrors: { form_schema: result.error } };
+    formSchema = result.schema as Json;
+    if (JSON.stringify(formSchema).length > 60_000)
+      return {
+        ok: false,
+        fieldErrors: { form_schema: 'This form is too long. Remove some questions.' },
+      };
+  }
+  const values = { ...parsed.data, kind, form_schema: formSchema };
   const db = serviceSupabase();
+
+  // Switching between file upload and form would change requests clients are working on.
+  if (id) {
+    const { data: current } = await db
+      .from('document_types')
+      .select('kind')
+      .eq('id', id)
+      .maybeSingle();
+    if (!current) return { ok: false, message: 'Unknown document type.' };
+    if (current.kind !== kind) {
+      const { count } = await db
+        .from('document_requests')
+        .select('id', { count: 'exact', head: true })
+        .eq('document_type_id', id)
+        .neq('status', 'accepted');
+      if (count)
+        return {
+          ok: false,
+          fieldErrors: {
+            kind: `This type has ${count} open request${count === 1 ? '' : 's'}. Accept or remove ${count === 1 ? 'it' : 'them'} before switching between file upload and form.`,
+          },
+        };
+    }
+  }
 
   const { data: clash } = await db
     .from('document_types')
@@ -93,14 +153,10 @@ export async function saveDocumentTypeAction(
 
   let savedId = id;
   if (id) {
-    const { error } = await db.from('document_types').update(parsed.data).eq('id', id);
+    const { error } = await db.from('document_types').update(values).eq('id', id);
     if (error) return { ok: false, message: 'Could not save. Please try again.' };
   } else {
-    const { data, error } = await db
-      .from('document_types')
-      .insert(parsed.data)
-      .select('id')
-      .single();
+    const { data, error } = await db.from('document_types').insert(values).select('id').single();
     if (error || !data) return { ok: false, message: 'Could not save. Please try again.' };
     savedId = data.id;
   }

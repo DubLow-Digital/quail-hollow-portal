@@ -89,6 +89,8 @@ describe('phone session', () => {
       '/account/setup',
       `/api/uploads/${OTHER}/view`,
       '/api/auth/client/handoff',
+      // Forms are filled in where the client signed in, never from a phone code.
+      '/api/forms/draft',
     ])
       expect(phoneAllowed(p, RID), p).toBe(false);
     expect(setupAllowed(`/request/${RID}`)).toBe(false);
@@ -98,5 +100,10 @@ describe('phone session', () => {
     expect(classifyPath('/api/auth/client/handoff')).toBe('client');
     expect(classifyPath('/api/auth/client/handoff/redeem')).toBe('public');
     expect(classifyPath('/continue')).toBe('public');
+  });
+
+  it('form drafts need a full client session', () => {
+    expect(classifyPath('/api/forms/draft')).toBe('client');
+    expect(setupAllowed('/api/forms/draft')).toBe(false);
   });
 });

@@ -9,6 +9,15 @@ import { UploadPanel } from '@/components/client/upload-panel';
 import { OFFICE_PHONE, OFFICE_PHONE_HREF } from '@/components/client/brand';
 import { documentLabel } from '@/lib/requests/document-label';
 import { PhoneHandoff } from '@/components/client/phone-handoff';
+import { FormFiller } from '@/components/forms/form-filler';
+import {
+  cleanPrefill,
+  initialValues,
+  isProtected,
+  listedRowCounts,
+  mergeDraft,
+  parseFormSchema,
+} from '@/lib/forms/schema';
 
 export const metadata = { title: 'Send a document' };
 
@@ -22,7 +31,7 @@ export default async function RequestPage({
   const { id } = await params;
   const { file: fileNotice } = await searchParams;
   if (!UUID_RE.test(id)) notFound();
-  const { client, supabase, phoneRequestId } = await requireClient({ allowPhone: true });
+  const { client, user, supabase, phoneRequestId } = await requireClient({ allowPhone: true });
   // A phone from a "continue on your phone" code may open its own item only.
   if (phoneRequestId && phoneRequestId !== id) redirect(`/request/${phoneRequestId}`);
   const onPhone = Boolean(phoneRequestId);
@@ -31,7 +40,7 @@ export default async function RequestPage({
   const { data: req } = await supabase
     .from('document_requests')
     .select(
-      'id, status, tax_year, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back), uploads(id, final_filename, status, uploaded_at)',
+      'id, status, tax_year, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
     )
     .eq('id', id)
     .maybeSingle();
@@ -50,6 +59,48 @@ export default async function RequestPage({
     .filter((u) => u.status === 'complete')
     .sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''));
   const status = REQUEST_STATUS[req.status];
+
+  // A form: the client fills in questions and the browser sends the answers as a PDF.
+  const isForm = type.kind === 'form';
+  const parsedForm = isForm ? parseFormSchema(type.form_schema) : null;
+  const form = parsedForm?.ok ? parsedForm.schema : null;
+  const formOpen =
+    isForm && ready && !onPhone && (req.status === 'requested' || req.status === 'redo');
+  let formStart: {
+    initial: ReturnType<typeof initialValues>;
+    listed: Record<string, number>;
+    savedAt: string | null;
+  } | null = null;
+  if (form && formOpen) {
+    // The office's rows and the saved draft are not readable by clients directly; they are
+    // read here only after row level security returned this request for this client.
+    const db = serviceSupabase();
+    const [{ data: extra }, { data: draft }] = await Promise.all([
+      db
+        .from('document_requests')
+        .select('form_prefill')
+        .eq('id', req.id)
+        .eq('client_id', client.id)
+        .maybeSingle(),
+      db
+        .from('form_drafts')
+        .select('data, updated_at')
+        .eq('request_id', req.id)
+        .eq('client_id', client.id)
+        .maybeSingle(),
+    ]);
+    const prefill = cleanPrefill(form, extra?.form_prefill ?? null);
+    const listed = listedRowCounts(prefill);
+    formStart = {
+      initial: mergeDraft(form, initialValues(form, prefill), draft?.data ?? null, listed),
+      listed,
+      savedAt: draft?.updated_at ?? null,
+    };
+  }
+  const reenterSsn =
+    form?.fields.some((f) => (f.type === 'group' ? f.fields.some(isProtected) : isProtected(f))) ??
+    false;
+  const lastSent = sent[0]?.uploaded_at ?? null;
 
   return (
     <div className="space-y-5">
@@ -90,8 +141,17 @@ export default async function RequestPage({
           </div>
         ) : null}
         {req.status === 'redo' && req.redo_note ? (
-          <Alert tone="warning" title="Please send this again">
+          <Alert
+            tone="warning"
+            title={isForm ? 'Please check this form and submit it again' : 'Please send this again'}
+          >
             {req.redo_note}
+            {isForm && reenterSsn ? (
+              <p className="mt-1">
+                For your security, Social Security numbers and protected answers need to be entered
+                again.
+              </p>
+            ) : null}
           </Alert>
         ) : null}
       </div>
@@ -99,6 +159,11 @@ export default async function RequestPage({
       {req.status === 'accepted' ? (
         <Alert tone="success" title="Complete">
           We have everything we need for this item. Thank you!
+        </Alert>
+      ) : isForm && req.status === 'uploaded' ? (
+        <Alert tone="success" title={`Submitted${lastSent ? ` ${formatDateTime(lastSent)}` : ''}`}>
+          We received your form. It is locked now; if anything needs to change, we will reopen it
+          for you.
         </Alert>
       ) : !ready ? (
         <Alert tone="warning" title="Almost ready">
@@ -108,6 +173,34 @@ export default async function RequestPage({
           </a>
           .
         </Alert>
+      ) : isForm && onPhone ? (
+        <Alert tone="neutral" title="Please fill in this form on your computer">
+          Forms are filled in where you signed in, not from a phone code.
+        </Alert>
+      ) : isForm ? (
+        form && formStart ? (
+          <FormFiller
+            mode="client"
+            requestId={req.id}
+            schema={form}
+            initial={formStart.initial}
+            listed={formStart.listed}
+            savedAt={formStart.savedAt}
+            title={type.name}
+            clientName={`${client.first_name} ${client.last_name}`}
+            businessName={req.business_name}
+            taxYear={req.tax_year}
+            submittedBy={`${user.first_name} ${user.last_name}`.trim()}
+          />
+        ) : (
+          <Alert tone="warning" title="This form is being updated">
+            Please check back soon, or call{' '}
+            <a href={OFFICE_PHONE_HREF} className="font-medium underline">
+              {OFFICE_PHONE}
+            </a>
+            .
+          </Alert>
+        )
       ) : (
         <>
           <UploadPanel

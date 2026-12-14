@@ -86,6 +86,7 @@ test.describe('route protection', () => {
   test('client and admin APIs refuse requests without a session', async ({ request }) => {
     expect((await request.post('/api/uploads/start', { data: {} })).status()).toBe(401);
     expect((await request.post('/api/uploads/complete', { data: {} })).status()).toBe(401);
+    expect((await request.post('/api/forms/draft', { data: {} })).status()).toBe(401);
     expect((await request.get('/api/admin/folders')).status()).toBe(401);
     expect((await request.get('/api/admin/files/01ABCDEF/download')).status()).toBe(401);
   });

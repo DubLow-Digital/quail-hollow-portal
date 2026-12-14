@@ -34,6 +34,7 @@ import {
 import { syncClientAction } from '../sync-actions';
 import { FolderBrowser } from '../folder-browser';
 import { AssignRequestsForm } from '../assign-requests-form';
+import { parseFormSchema, prefillTables } from '@/lib/forms/schema';
 import { RedoForm } from '../redo-form';
 import {
   acceptRequestAction,
@@ -71,13 +72,13 @@ export default async function ClientDetailPage({
       db
         .from('document_requests')
         .select(
-          'id, status, tax_year, business_name, note_to_client, redo_note, requested_at, due_date, status_changed_at, document_types(name, sort_order, requires_front_back), uploads(id, final_filename, size_bytes, page_count, capture_method, status, uploaded_at, started_at, sharepoint_web_url, failure_reason, sender:client_users(first_name, last_name))',
+          'id, status, tax_year, business_name, note_to_client, redo_note, requested_at, due_date, status_changed_at, document_types(name, sort_order, requires_front_back, kind, form_schema), uploads(id, final_filename, size_bytes, page_count, capture_method, status, uploaded_at, started_at, sharepoint_web_url, failure_reason, sender:client_users(first_name, last_name))',
         )
         .eq('client_id', id)
         .order('requested_at', { ascending: false }),
       db
         .from('document_types')
-        .select('id, name, requires_year, target_subfolder')
+        .select('id, name, requires_year, target_subfolder, kind, form_schema')
         .eq('active', true)
         .order('sort_order')
         .order('name'),
@@ -413,7 +414,8 @@ export default async function ClientDetailPage({
                         variant="primary"
                       />
                     ) : null}
-                    {r.status === 'uploaded' || r.status === 'accepted' ? (
+                    {r.status === 'uploaded' ||
+                    (r.status === 'accepted' && !formRowsCleared(r.document_types)) ? (
                       <RedoForm requestId={r.id} action={redoRequestAction} />
                     ) : null}
                     {(r.status === 'requested' || r.status === 'redo') && complete.length === 0 ? (
@@ -440,12 +442,17 @@ export default async function ClientDetailPage({
             clientId={client.id}
             action={assignRequestsAction}
             defaultTaxYear={currentYear - 1}
-            types={(types ?? []).map((t) => ({
-              id: t.id,
-              name: t.name,
-              requiresYear: t.requires_year,
-              needsBusiness: subfolderNeedsBusiness(t.target_subfolder),
-            }))}
+            types={(types ?? []).map((t) => {
+              const parsedForm = t.kind === 'form' ? parseFormSchema(t.form_schema) : null;
+              return {
+                id: t.id,
+                name: t.name,
+                requiresYear: t.requires_year,
+                needsBusiness: subfolderNeedsBusiness(t.target_subfolder),
+                isForm: t.kind === 'form',
+                prefillTables: parsedForm?.ok ? prefillTables(parsedForm.schema) : [],
+              };
+            })}
             bundles={(bundles ?? []).map((b) => ({
               id: b.id,
               name: b.name,
@@ -456,4 +463,11 @@ export default async function ClientDetailPage({
       ) : null}
     </div>
   );
+}
+
+/** An accepted form with office rows: the rows were cleared on accept, so it cannot reopen. */
+function formRowsCleared(type: { kind: string; form_schema: unknown } | null | undefined): boolean {
+  if (type?.kind !== 'form') return false;
+  const parsed = parseFormSchema(type.form_schema);
+  return parsed.ok && prefillTables(parsed.schema).length > 0;
 }

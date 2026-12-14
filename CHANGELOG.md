@@ -12,6 +12,38 @@ effect (for example a typo in a comment) can carry the `no-changelog` label inst
 Operations entries record setup changes outside the code (Vercel settings, Supabase, Microsoft
 Entra) by name only, never their values.
 
+## 2026-12-14
+
+### Added
+
+- **Forms Aleida builds herself.** A document type can now be a form instead of a file upload.
+  In admin, Aleida adds the questions (short and long answers, dates, dollar amounts, dropdowns,
+  yes/no, Social Security numbers, a confirm checkbox, sections that repeat and tables of rows),
+  sees the form exactly as the client will, and can download a sample PDF, with no code
+  changes. Forms are requested, bundled, named and filed like any other document. The client
+  fills the form in on the portal, their answers are saved as they go so they can finish later,
+  and when they submit, the answers arrive in their SharePoint folder as one PDF with the Quail
+  Hollow logo. A submitted form is locked until Aleida asks for a redo. Two forms are ready to
+  use: the **Dependent Card** (one card per dependent: legal name, date of birth, Social
+  Security number and relationship) and the **Check Register** (when Aleida requests it she
+  pastes the check number, date and amount from Excel or picks a CSV file; the client fills in
+  who each check was paid to and what it was for). ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
+
+### Security
+
+- **Social Security numbers typed into forms never reach the portal.** They are checked (typed
+  twice) and hidden as they are typed, show only the last 4 digits on the review screen, and go
+  only into the PDF that is sent to SharePoint. They are never saved in a draft, sent to the
+  portal's server, stored in its database, logged or emailed, and the same goes for any answer
+  Aleida marks Protected. The office's rows and the client's draft are removed when Aleida
+  accepts a form, and clients cannot read either one directly. ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
+
+### Operations
+
+- **Database update for forms.** Run `supabase/update-2026-12-14-forms.sql` once in the Supabase
+  SQL editor before this change is merged. It is safe to run twice, and its last table shows the
+  two forms and whether an existing check register type was turned into the form. ([#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13))
+
 ## 2026-12-11
 
 ### Security

@@ -15,9 +15,15 @@ export function testDatabaseUrl(): string | undefined {
   return process.env.TEST_DATABASE_URL;
 }
 
-export async function createTestDatabase(): Promise<{
+export async function createTestDatabase(
+  opts: {
+    /** Stop before this migration file (and the ones after it); apply them later with applyRest. */
+    stopBefore?: string;
+  } = {},
+): Promise<{
   client: pg.Client;
   drop: () => Promise<void>;
+  applyRest: () => Promise<void>;
 }> {
   const baseUrl = testDatabaseUrl();
   if (!baseUrl) throw new Error('TEST_DATABASE_URL is not set');
@@ -34,14 +40,19 @@ export async function createTestDatabase(): Promise<{
 
   await client.query(readFileSync(join(root, 'tests', 'db', 'supabase-shim.sql'), 'utf8'));
   const migrationsDir = join(root, 'supabase', 'migrations');
-  for (const file of readdirSync(migrationsDir)
+  const files = readdirSync(migrationsDir)
     .filter((f) => f.endsWith('.sql'))
-    .sort()) {
-    await client.query(readFileSync(join(migrationsDir, file), 'utf8'));
-  }
+    .sort();
+  const stop = opts.stopBefore ? files.indexOf(opts.stopBefore) : files.length;
+  if (stop < 0) throw new Error(`No migration named ${opts.stopBefore}`);
+  const apply = async (list: string[]) => {
+    for (const file of list) await client.query(readFileSync(join(migrationsDir, file), 'utf8'));
+  };
+  await apply(files.slice(0, stop));
 
   return {
     client,
+    applyRest: () => apply(files.slice(stop)),
     drop: async () => {
       await client.end();
       await admin.query(`drop database if exists ${dbName} with (force)`);

@@ -9,13 +9,11 @@ import {
   checkFileAgainstRules,
   effectiveMime,
   formatBytes,
-  type FileCheckError,
 } from '@/lib/files/types';
-import { UploadError, uploadInChunks } from '@/lib/upload/chunked-upload';
+import { SERVER_ERRORS, sendFile } from '@/lib/upload/send-file';
 import { compressPhoto } from '@/lib/upload/image';
 import { buildPdf } from '@/lib/upload/pdf';
 import { Alert, Button, buttonClass } from '@/components/ui';
-import { ACTIVITY_EVENT } from './idle-logout';
 import { Scanner, type CameraMode, type ScannedPage } from './scanner';
 
 type CaptureMethod = 'photo' | 'scan' | 'file';
@@ -31,37 +29,6 @@ interface Prepared {
 }
 
 type Phase = 'choose' | 'preparing' | 'ready' | 'uploading' | 'success' | 'error';
-
-const SERVER_ERRORS: Record<string, string> = {
-  not_ready:
-    'Your secure folder is still being set up. Please try again later, or call our office and we will help.',
-  request_closed: 'This document is already complete. Thank you!',
-  rate_limited: 'Too many uploads in a short time. Please wait a few minutes and try again.',
-  unauthorized: 'For your security you were signed out. Please sign in again to send this file.',
-  verification_failed: 'Something went wrong while saving your file. Please try again.',
-};
-
-const GENERIC_ERROR = 'We could not send your file. Check your connection and try again.';
-
-function messageFor(code: string | undefined): string {
-  if (!code) return GENERIC_ERROR;
-  if (code in FILE_ERROR_MESSAGES) return FILE_ERROR_MESSAGES[code as FileCheckError];
-  return SERVER_ERRORS[code] ?? GENERIC_ERROR;
-}
-
-async function postJson(
-  url: string,
-  body: unknown,
-): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    cache: 'no-store',
-  });
-  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  return { ok: res.ok, status: res.status, data };
-}
 
 export function UploadPanel({
   requestId,
@@ -254,77 +221,27 @@ export function UploadPanel({
     setError(null);
     const controller = new AbortController();
     abortRef.current = controller;
-    const heartbeat = window.setInterval(
-      () => {
-        void fetch('/api/uploads/heartbeat', { method: 'POST' }).catch(() => undefined);
-      },
-      4 * 60 * 1000,
-    );
-
-    let uploadId: string | null = null;
     try {
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        const start = await postJson('/api/uploads/start', {
+      const result = await sendFile(
+        {
           requestId,
+          blob: prepared.blob,
           mime: prepared.mime,
-          size: prepared.blob.size,
           pageCount: prepared.pageCount,
           captureMethod: prepared.captureMethod,
           originalName: prepared.originalName,
-        });
-        if (!start.ok) {
-          showError(messageFor(start.data.error as string | undefined));
-          return;
-        }
-        uploadId = start.data.uploadId as string;
-        let itemId: string | undefined;
-        try {
-          const item = await uploadInChunks(start.data.uploadUrl as string, prepared.blob, {
-            signal: controller.signal,
-            onProgress: (sent, total) => {
-              setProgress(Math.round((sent / total) * 100));
-              window.dispatchEvent(new Event(ACTIVITY_EVENT));
-            },
-          });
-          itemId = item.id;
-        } catch (err) {
-          if (err instanceof UploadError && err.code === 'maybe_complete') {
-            itemId = undefined; // the server looks the file up by name
-          } else if (
-            err instanceof UploadError &&
-            err.code === 'session_expired' &&
-            attempt === 1
-          ) {
-            await postJson('/api/uploads/fail', { uploadId, reason: 'session_expired' });
-            uploadId = null;
-            continue;
-          } else {
-            throw err;
-          }
-        }
-
-        const done = await postJson('/api/uploads/complete', { uploadId, itemId });
-        if (!done.ok) {
-          showError(messageFor(done.data.error as string | undefined));
-          return;
-        }
-        setProgress(100);
+        },
+        { signal: controller.signal, onProgress: setProgress },
+      );
+      if (result.ok) {
         setPhase('success');
         router.refresh();
-        return;
+      } else if (result.cancelled) {
+        reset();
+      } else {
+        showError(result.message);
       }
-    } catch (err) {
-      const cancelled = err instanceof DOMException && err.name === 'AbortError';
-      if (uploadId) {
-        await postJson('/api/uploads/fail', {
-          uploadId,
-          reason: cancelled ? 'cancelled' : err instanceof UploadError ? 'rejected' : 'network',
-        }).catch(() => undefined);
-      }
-      if (cancelled) reset();
-      else showError(GENERIC_ERROR);
     } finally {
-      window.clearInterval(heartbeat);
       abortRef.current = null;
     }
   }

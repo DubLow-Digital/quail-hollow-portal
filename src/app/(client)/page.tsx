@@ -19,7 +19,7 @@ export default async function ChecklistPage({
   const { data: requests, error } = await supabase
     .from('document_requests')
     .select(
-      'id, status, tax_year, business_name, note_to_client, redo_note, due_date, requested_at, status_changed_at, document_types(name, sort_order, requires_front_back)',
+      'id, status, tax_year, business_name, note_to_client, redo_note, due_date, requested_at, status_changed_at, document_types(name, sort_order, requires_front_back, kind)',
     );
 
   const today = firmDateStamp(new Date());
@@ -47,7 +47,7 @@ export default async function ChecklistPage({
         </h1>
         <p className="mt-1 text-neutral-700">
           {outstanding.length
-            ? `We need ${outstanding.length} document${outstanding.length === 1 ? '' : 's'} from you. Tap one to send it.`
+            ? `We need ${outstanding.length} document${outstanding.length === 1 ? '' : 's'} from you. Tap one to get started.`
             : 'You are all caught up. Thank you!'}
         </p>
       </div>
@@ -107,7 +107,11 @@ export default async function ChecklistPage({
                         {REQUEST_STATUS[r.status].client}
                       </Badge>
                     </div>
-                    <p className="mt-3 text-sm font-medium text-brand-700">Send this document →</p>
+                    <p className="mt-3 text-sm font-medium text-brand-700">
+                      {r.document_types?.kind === 'form'
+                        ? 'Fill in this form →'
+                        : 'Send this document →'}
+                    </p>
                   </Link>
                 </li>
               );

@@ -13,6 +13,7 @@ export function classifyPath(pathname: string): RouteArea {
   if (pathname === '/') return 'client';
   if (pathname === '/request' || pathname.startsWith('/request/')) return 'client';
   if (pathname.startsWith('/api/uploads/')) return 'client';
+  if (pathname.startsWith('/api/forms/')) return 'client';
   if (pathname === '/account' || pathname.startsWith('/account/')) return 'client';
   if (pathname === '/people' || pathname.startsWith('/people/')) return 'client';
   if (pathname.startsWith('/api/auth/client/setup/')) return 'client';
