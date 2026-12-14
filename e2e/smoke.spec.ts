@@ -127,8 +127,86 @@ test.describe('route protection', () => {
     expect((await request.post('/api/auth/logout', { headers: evil })).status()).toBe(403);
   });
 
-  test('robots are told not to index the portal', async ({ request }) => {
-    expect(await (await request.get('/robots.txt')).text()).toContain('Disallow: /');
+  test('robots may see the sign-in page but not the API or signed-in areas', async ({
+    request,
+  }) => {
+    const robots = await (await request.get('/robots.txt')).text();
+    expect(robots).toContain('Allow: /');
+    for (const path of ['/api/', '/admin/', '/account/', '/request/']) {
+      expect(robots).toContain(`Disallow: ${path}`);
+    }
+    expect(robots).not.toMatch(/Disallow: \/\s*$/m);
+  });
+
+  test('pages are never indexed', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      'content',
+      'noindex, nofollow',
+    );
+  });
+});
+
+test.describe('Google and Microsoft sign-in start only from the sign-in pages', () => {
+  test('a plain visit to a start address shows the branded sign-in page, not Microsoft', async ({
+    request,
+  }) => {
+    const cases: [string, string][] = [
+      ['/api/auth/signin/microsoft', '/admin/signin'],
+      ['/api/auth/client/sso/microsoft', '/login'],
+      ['/api/auth/client/sso/google', '/login'],
+    ];
+    for (const [path, page] of cases) {
+      const res = await request.get(path, { maxRedirects: 0 });
+      expect(res.status()).toBe(303);
+      const location = res.headers()['location'] ?? '';
+      expect(new URL(location, 'http://portal.test').pathname).toBe(page);
+      expect(location).not.toMatch(/microsoftonline|google|live\.com/);
+      expect(res.headers()['x-robots-tag']).toBe('noindex, nofollow');
+      expect(res.headers()['set-cookie'] ?? '').not.toContain('oauth');
+    }
+  });
+
+  test('a signed-out HEAD check of a page redirects like a browser visit', async ({ request }) => {
+    const res = await request.head('/', { maxRedirects: 0 });
+    expect(res.status()).toBe(307);
+    expect(new URL(res.headers()['location'] ?? '', 'http://portal.test').pathname).toBe('/login');
+  });
+
+  test('a safe return path survives; an unsafe one is dropped', async ({ request }) => {
+    const kept = await request.get('/api/auth/signin/microsoft?next=/admin/clients', {
+      maxRedirects: 0,
+    });
+    expect(new URL(kept.headers()['location'] ?? '', 'http://portal.test').search).toBe(
+      '?next=%2Fadmin%2Fclients',
+    );
+    const dropped = await request.get('/api/auth/client/sso/google?next=https://evil.example', {
+      maxRedirects: 0,
+    });
+    expect(new URL(dropped.headers()['location'] ?? '', 'http://portal.test').search).toBe('');
+  });
+
+  test('starting sign-in from another site is refused', async ({ request }) => {
+    const evil = { origin: 'https://evil.example' };
+    for (const path of [
+      '/api/auth/signin/microsoft',
+      '/api/auth/client/sso/google',
+      '/api/auth/client/sso/microsoft',
+    ]) {
+      expect((await request.post(path, { headers: evil, data: {} })).status()).toBe(403);
+    }
+  });
+
+  test('the admin button starts with a POST and explains when Microsoft is not set up', async ({
+    page,
+  }) => {
+    await page.goto('/admin/signin');
+    const started = page.waitForRequest('**/api/auth/signin/microsoft');
+    await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+    expect((await started).method()).toBe('POST');
+    // This test server has no Microsoft app configured, so the portal says so and stays put.
+    await expect(page.getByText('That sign-in option is not available right now.')).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/signin/);
   });
 });
 
@@ -185,7 +263,7 @@ test.describe('sign-in form', () => {
     await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
     await expect(page.getByLabel('Password')).toHaveAttribute('autocomplete', 'current-password');
     // This test server has no Google or Microsoft sign-in configured.
-    await expect(page.getByRole('link', { name: /Continue with (Google|Microsoft)/ })).toHaveCount(
+    await expect(page.getByRole('button', { name: /Sign in with (Google|Microsoft)/ })).toHaveCount(
       0,
     );
   });
@@ -287,9 +365,31 @@ test.describe('sign-in form', () => {
 
   test('the office phone number is a tappable link', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.getByRole('link', { name: '352-723-5062' })).toHaveAttribute(
-      'href',
-      'tel:+13527235062',
+    const links = page.getByRole('link', { name: '352-723-5062' });
+    await expect(links.first()).toBeVisible();
+    for (const link of await links.all()) {
+      await expect(link).toHaveAttribute('href', 'tel:+13527235062');
+    }
+  });
+
+  test('the sign-in page says whose portal it is and links to the firm', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page).toHaveTitle(/Quail Hollow Accounting Client Portal/);
+    await expect(
+      page.getByRole('img', { name: 'Quail Hollow Accounting Services LLC' }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        'Secure client portal for Quail Hollow Accounting clients to share documents and answer questions.',
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'quailhollowaccounting.com' }).first(),
+    ).toHaveAttribute('href', 'https://quailhollowaccounting.com');
+    await expect(page.getByRole('link', { name: 'Privacy Policy' }).first()).toBeVisible();
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+      'content',
+      'Quail Hollow Accounting Client Portal',
     );
   });
 });
@@ -300,7 +400,7 @@ test.describe('backup admin sign-in by email code', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
     );
     await page.goto('/admin/signin');
-    await expect(page.getByRole('link', { name: 'Sign in with Microsoft' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with Microsoft' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Or get a code by email' })).toBeVisible();
     await page.getByLabel('Email address').fill('admin@example.test');
     await page.getByRole('button', { name: 'Email me a code' }).click();

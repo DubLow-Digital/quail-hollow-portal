@@ -6,14 +6,23 @@ import {
   ClientFooter,
   ClientHeader,
   NestMark,
+  OFFICE_PHONE,
+  OFFICE_PHONE_HREF,
+  PORTAL_DESCRIPTION,
   PRIVACY_URL,
   TERMS_URL,
+  WEBSITE_URL,
 } from '@/components/client/brand';
 import { Alert } from '@/components/ui';
 import { clientSsoProviders } from '@/lib/env';
 import { ClientSignIn } from './client-sign-in';
 
-export const metadata: Metadata = { title: 'Sign in' };
+export const metadata: Metadata = {
+  title: 'Sign in',
+  description: PORTAL_DESCRIPTION,
+  alternates: { canonical: '/login' },
+  robots: { index: false, follow: false },
+};
 
 const SSO_MESSAGES: Record<string, string> = {
   no_match:
@@ -47,11 +56,23 @@ export default async function LoginPage({
         <ClientHeader />
         <LoginPhoto className="h-40 sm:h-56 lg:hidden" />
         <main className="mx-auto w-full max-w-md flex-1 px-4 pt-8 lg:flex lg:flex-col lg:justify-center lg:pt-0">
-          <h1 className="font-serif text-2xl font-semibold text-brand-900">
-            Sign in to send your documents
+          <p className="font-display text-xs tracking-[0.2em] text-brand-600 uppercase">
+            Quail Hollow Accounting
+          </p>
+          <h1 className="mt-1 font-serif text-2xl font-semibold text-brand-900">
+            Sign in to your client portal
           </h1>
-          <p className="mt-2 text-neutral-700">
-            Choose how you sign in. If your email is a Google or Microsoft account, use that button.
+          <p className="mt-2 text-neutral-700">{PORTAL_DESCRIPTION}</p>
+          <p className="mt-2 text-sm text-neutral-600">
+            Questions? Call{' '}
+            <a href={OFFICE_PHONE_HREF} className="font-medium text-brand-700 underline">
+              {OFFICE_PHONE}
+            </a>{' '}
+            or visit{' '}
+            <a href={WEBSITE_URL} className="font-medium text-brand-700 underline">
+              quailhollowaccounting.com
+            </a>
+            .
           </p>
           <div className="mt-4 space-y-3">
             {params.expired ? (

@@ -5,7 +5,8 @@ _Last updated: November 18, 2026. What changed and when is in [CHANGELOG.md](../
 ## Where things stand
 
 Phase 1 is merged ([#1](https://github.com/DubLow-Digital/quail-hollow-portal/pull/1), Nov 13)
-and live at https://quail-hollow-portal.vercel.app (production deploys from `main`).
+and live at https://portal.quailhollowaccounting.com (production deploys from `main`;
+https://quail-hollow-portal.vercel.app redirects there).
 
 | #   | Milestone                                                                                                                        | State                              |
 | --- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
