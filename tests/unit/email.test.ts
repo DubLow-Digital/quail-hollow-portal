@@ -29,10 +29,10 @@ describe('email templates', () => {
 
   it('never mention the systems behind the portal to clients', () => {
     for (const e of emails) {
-      // "Microsoft" may appear only as a way to sign in (Continue with Microsoft).
+      // "Microsoft" may appear only as a way to sign in (Sign in with Microsoft).
       const all = `${e.subject} ${e.html} ${e.text}`
         .toLowerCase()
-        .replaceAll('continue with microsoft', '')
+        .replaceAll('sign in with microsoft', '')
         .replaceAll('google or microsoft account', '');
       for (const word of ['sharepoint', 'supabase', 'graph', 'microsoft', 'onedrive', 'entra']) {
         expect(all).not.toContain(word);

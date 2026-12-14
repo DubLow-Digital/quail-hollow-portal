@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import localFont from 'next/font/local';
 import './globals.css';
+import { PORTAL_DESCRIPTION, PORTAL_NAME, PORTAL_ORIGIN } from '@/components/client/brand';
 
 // Self-hosted (CSP font-src 'self'). Cinzel echoes the logo's Trajan-style wordmark.
 const cinzel = localFont({
@@ -14,13 +15,26 @@ const cinzel = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(PORTAL_ORIGIN),
+  applicationName: PORTAL_NAME,
   title: {
-    default: 'Quail Hollow Accounting Services | Secure Client Portal',
-    template: '%s | Quail Hollow Accounting',
+    default: PORTAL_NAME,
+    template: `%s | ${PORTAL_NAME}`,
   },
-  description: 'Securely send documents to Quail Hollow Accounting Services.',
+  description: PORTAL_DESCRIPTION,
+  // A private portal: kept out of search results (robots.txt still lets crawlers see the
+  // branded sign-in page, and keeps them away from /api).
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
+  openGraph: {
+    type: 'website',
+    siteName: PORTAL_NAME,
+    title: PORTAL_NAME,
+    description: PORTAL_DESCRIPTION,
+    url: '/',
+    images: [{ url: '/brand/logo-square.png', alt: 'Quail Hollow Accounting Services LLC' }],
+  },
+  twitter: { card: 'summary', title: PORTAL_NAME, description: PORTAL_DESCRIPTION },
 };
 
 export const viewport: Viewport = {
