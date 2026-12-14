@@ -43,8 +43,24 @@ const nextConfig: NextConfig = {
     return [
       { source: '/:path*', headers: securityHeaders },
       {
+        // The API, including every sign-in start and callback route, is never indexed.
         source: '/api/:path*',
-        headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }],
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, max-age=0' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+    ];
+  },
+  async redirects() {
+    return [
+      {
+        // One public address: the Vercel production alias redirects to the portal domain.
+        // Preview deployments have other hostnames and are not affected.
+        source: '/:path*',
+        has: [{ type: 'host', value: 'quail-hollow-portal.vercel.app' }],
+        destination: 'https://portal.quailhollowaccounting.com/:path*',
+        permanent: true,
       },
     ];
   },

@@ -1,13 +1,14 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
-import { Alert, Button, Field, Input, buttonClass } from '@/components/ui';
+import { Alert, Button, Field, Input } from '@/components/ui';
 import { GoogleMark, MicrosoftMark, PasskeyMark } from '@/components/client/sso-icons';
 import {
   passkeyCancelled,
   passkeysSupported,
   getPasskeyCredential,
 } from '@/lib/auth/webauthn-browser';
+import { providerStartMessage, startProviderSignIn } from '@/lib/auth/provider-sign-in-browser';
 import { LoginForm } from './login-form';
 
 type Mode = 'choose' | 'totp' | 'code';
@@ -62,7 +63,19 @@ export function ClientSignIn({
   // Passkeys depend on the browser, so the button appears after hydration.
   const canPasskey = useSyncExternalStore(noSubscribe, passkeysSupported, () => false);
 
-  const nextQuery = next ? `?next=${encodeURIComponent(next)}` : '';
+  // Google or Microsoft: a POST to the portal, then the browser opens the provider's page.
+  async function signInWithProvider(provider: 'google' | 'microsoft') {
+    setError(null);
+    setBusy(true);
+    const started = await startProviderSignIn(`/api/auth/client/sso/${provider}`, next);
+    if (!started.ok) {
+      setError(providerStartMessage(started.error));
+      setBusy(false);
+    }
+    // On success the page is navigating away; keep the buttons disabled.
+  }
+
+  const providerNames = providers.map((p) => (p === 'google' ? 'Google' : 'Microsoft'));
 
   async function signInWithPasskey() {
     setError(null);
@@ -210,22 +223,36 @@ export function ClientSignIn({
     <div className="space-y-5">
       <div className="space-y-3">
         {providers.includes('google') ? (
-          <a
-            href={`/api/auth/client/sso/google${nextQuery}`}
-            className={buttonClass('secondary', 'lg', 'w-full gap-3')}
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            className="w-full gap-3"
+            onClick={() => void signInWithProvider('google')}
+            disabled={busy}
           >
             <GoogleMark />
-            Continue with Google
-          </a>
+            Sign in with Google
+          </Button>
         ) : null}
         {providers.includes('microsoft') ? (
-          <a
-            href={`/api/auth/client/sso/microsoft${nextQuery}`}
-            className={buttonClass('secondary', 'lg', 'w-full gap-3')}
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            className="w-full gap-3"
+            onClick={() => void signInWithProvider('microsoft')}
+            disabled={busy}
           >
             <MicrosoftMark />
-            Continue with Microsoft
-          </a>
+            Sign in with Microsoft
+          </Button>
+        ) : null}
+        {providerNames.length ? (
+          <p className="text-center text-xs text-neutral-600">
+            You&apos;ll be sent to {providerNames.join(' or ')} to sign in securely, then brought
+            back here.
+          </p>
         ) : null}
         {canPasskey ? (
           <Button
