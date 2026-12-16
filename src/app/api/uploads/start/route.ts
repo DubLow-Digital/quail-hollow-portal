@@ -63,7 +63,9 @@ export async function POST(request: NextRequest) {
   // Ownership: read the request through RLS as the signed-in client.
   const { data: req } = await ctx.supabase
     .from('document_requests')
-    .select('id, client_id, status, document_type_id, tax_year, business_name')
+    .select(
+      'id, client_id, status, document_type_id, tax_year, business_name, period_start, period_end',
+    )
     .eq('id', input.requestId)
     .maybeSingle();
   // The request may belong to any account this person can see (household or a business).
@@ -115,11 +117,16 @@ export async function POST(request: NextRequest) {
   try {
     // A business account's files are named for the business and go in its own folder.
     const businessName = client.kind === 'business' ? client.business_name : req.business_name;
+    // A repeating request names its period, and its {year} folder is the year the period
+    // ends in (December's payroll sent in January still goes in December's year).
+    const period =
+      req.period_start && req.period_end ? { start: req.period_start, end: req.period_end } : null;
     filename = buildFilename(type.naming_template, {
       ...namingNames(client),
       docSlug: type.slug_for_filename,
       taxYear: req.tax_year,
       businessName,
+      period,
       extension: canonicalExtension(input.mime),
       date: new Date(),
     });
@@ -127,6 +134,7 @@ export async function POST(request: NextRequest) {
       taxYear: req.tax_year,
       businessName,
       accountKind: client.kind,
+      now: period ? new Date(`${period.end}T12:00:00Z`) : undefined,
     });
   } catch (err) {
     if (err instanceof NamingTemplateError || err instanceof FolderPathError) {

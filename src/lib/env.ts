@@ -176,6 +176,16 @@ export function adminEmailLoginEnabled(): boolean {
 }
 
 /**
+ * The secret Vercel Cron sends (as `Authorization: Bearer <secret>`) when it calls the daily
+ * job that creates repeating requests. Null when it is missing or shorter than 16 characters,
+ * in which case the job refuses every call.
+ */
+export function cronSecret(env: Record<string, string | undefined> = process.env): string | null {
+  const value = env.CRON_SECRET?.trim();
+  return value && value.length >= 16 ? value : null;
+}
+
+/**
  * Client sign-in with Google or Microsoft (optional; see docs/client-sso-setup.md). A provider
  * is offered only when both its client ID and secret are set.
  */

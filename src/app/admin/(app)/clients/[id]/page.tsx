@@ -53,6 +53,22 @@ import {
   unlinkFolderAction,
   updateClientAction,
 } from '../actions';
+import {
+  deleteScheduleAction,
+  saveScheduleAction,
+  setScheduleActiveAction,
+} from '../schedule-actions';
+import { ScheduleForm } from '../schedule-form';
+import { repeatProblem, ruleFromRow } from '@/lib/recurring/run';
+import {
+  describeDue,
+  describeFrequency,
+  describeSend,
+  occurrence,
+  periodContaining,
+  periodLabel,
+  shortDate,
+} from '@/lib/recurring/schedule';
 
 export const metadata = { title: 'Client' };
 
@@ -81,28 +97,41 @@ export default async function ClientDetailPage({
   if (!UUID_RE.test(id)) notFound();
 
   const db = serviceSupabase();
-  const [{ data: client }, { data: requests }, { data: types }, { data: bundles }, people] =
-    await Promise.all([
-      db.from('clients').select('*').eq('id', id).maybeSingle(),
-      db
-        .from('document_requests')
-        .select(
-          'id, status, tax_year, business_name, note_to_client, redo_note, requested_at, due_date, status_changed_at, document_types(name, sort_order, requires_front_back, kind, form_schema), uploads(id, final_filename, size_bytes, page_count, capture_method, status, uploaded_at, started_at, sharepoint_web_url, failure_reason, sender:client_users(first_name, last_name))',
-        )
-        .eq('client_id', id)
-        .order('requested_at', { ascending: false }),
-      db
-        .from('document_types')
-        .select('id, name, requires_year, target_subfolder, kind, form_schema')
-        .eq('active', true)
-        .order('sort_order')
-        .order('name'),
-      db
-        .from('request_bundles')
-        .select('id, name, request_bundle_items(document_type_id)')
-        .order('name'),
-      listApprovedUsers(id),
-    ]);
+  const [
+    { data: client },
+    { data: requests },
+    { data: types },
+    { data: bundles },
+    people,
+    { data: schedules },
+  ] = await Promise.all([
+    db.from('clients').select('*').eq('id', id).maybeSingle(),
+    db
+      .from('document_requests')
+      .select(
+        'id, status, tax_year, business_name, note_to_client, redo_note, requested_at, due_date, status_changed_at, schedule_id, period_start, period_end, document_types(name, sort_order, requires_front_back, kind, form_schema), uploads(id, final_filename, size_bytes, page_count, capture_method, status, uploaded_at, started_at, sharepoint_web_url, failure_reason, sender:client_users(first_name, last_name))',
+      )
+      .eq('client_id', id)
+      .order('requested_at', { ascending: false }),
+    db
+      .from('document_types')
+      .select('id, name, requires_year, target_subfolder, kind, form_schema')
+      .eq('active', true)
+      .order('sort_order')
+      .order('name'),
+    db
+      .from('request_bundles')
+      .select('id, name, request_bundle_items(document_type_id)')
+      .order('name'),
+    listApprovedUsers(id),
+    db
+      .from('request_schedules')
+      .select(
+        'id, document_type_id, frequency, start_date, day_a, day_b, send_anchor, send_offset_days, due_days, business_name, note_to_client, notify, active, next_period_start, document_types(name, requires_front_back)',
+      )
+      .eq('client_id', id)
+      .order('created_at'),
+  ]);
   if (!client) notFound();
 
   // A business is filed under an individual client (its household); the family view shows
@@ -128,7 +157,23 @@ export default async function ClientDetailPage({
 
   const open = (requests ?? []).filter((r) => r.status !== 'accepted');
   const done = (requests ?? []).filter((r) => r.status === 'accepted');
-  const currentYear = Number(firmDateStamp(new Date()).slice(0, 4));
+  const today = firmDateStamp(new Date());
+  const currentYear = Number(today.slice(0, 4));
+
+  // Repeating requests: the last period each one already asked for, and which documents
+  // can repeat (a form that needs office rows each time cannot).
+  const lastPeriodEnd = new Map<string, string>();
+  for (const r of requests ?? []) {
+    if (!r.schedule_id || !r.period_end) continue;
+    const seen = lastPeriodEnd.get(r.schedule_id);
+    if (!seen || r.period_end > seen) lastPeriodEnd.set(r.schedule_id, r.period_end);
+  }
+  const repeatableTypes = (types ?? []).map((t) => ({
+    id: t.id,
+    name: t.name,
+    needsBusiness: !isBusiness && subfolderNeedsBusiness(t.target_subfolder),
+    problem: repeatProblem({ ...t, active: true }),
+  }));
 
   const sync = syncConfigured();
   const status = CLIENT_STATUS[client.status];
@@ -514,10 +559,15 @@ export default async function ClientDetailPage({
                     <div>
                       <p className="font-medium text-brand-900">
                         {documentLabel(r.document_types)}
-                        {r.tax_year ? ` (${r.tax_year})` : ''}
+                        {r.period_start && r.period_end
+                          ? ` · ${periodLabel(r.period_start, r.period_end)}`
+                          : r.tax_year
+                            ? ` (${r.tax_year})`
+                            : ''}
                         {r.business_name ? ` · ${r.business_name}` : ''}
                       </p>
                       <p className="text-xs text-neutral-500">
+                        {r.schedule_id ? 'Repeating · ' : ''}
                         Requested {formatDate(r.requested_at)}
                         {r.due_date ? ` · Due ${formatDate(r.due_date)}` : ''}
                         {' · '}Updated {formatDateTime(r.status_changed_at)}
@@ -630,6 +680,116 @@ export default async function ClientDetailPage({
           />
         </Card>
       ) : null}
+
+      <Card>
+        <h2 className="text-lg font-semibold text-brand-900">Repeating requests</h2>
+        <p className="mt-1 mb-4 text-sm text-neutral-600">
+          Ask for the same document every week, every 2 weeks, twice a month or every month. Each
+          period gets its own request, created automatically when it is due to go out.
+        </p>
+        {(schedules ?? []).length === 0 ? (
+          <EmptyState title="No repeating requests" />
+        ) : (
+          <ul className="divide-y divide-neutral-100">
+            {(schedules ?? []).map((s) => {
+              const rule = ruleFromRow(s);
+              const next = s.active
+                ? occurrence(rule, periodContaining(rule, s.next_period_start))
+                : null;
+              return (
+                <li key={s.id} className="space-y-2 py-4">
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <p className="font-medium text-brand-900">
+                        {documentLabel(s.document_types)}
+                        {s.business_name ? ` · ${s.business_name}` : ''}
+                      </p>
+                      <p className="text-xs text-neutral-500">
+                        {describeFrequency(rule)} · sent {describeSend(rule)} ·{' '}
+                        {describeDue(rule.dueDays)}
+                        {s.notify ? '' : ' · no email'}
+                      </p>
+                      {next ? (
+                        <p className="mt-1 text-sm text-neutral-700">
+                          Next: {periodLabel(next.start, next.end)}, goes out{' '}
+                          {shortDate(next.sendDate)}
+                        </p>
+                      ) : null}
+                      {s.note_to_client ? (
+                        <p className="mt-1 text-sm text-neutral-700">Note: {s.note_to_client}</p>
+                      ) : null}
+                    </div>
+                    <Badge tone={s.active ? 'green' : 'neutral'}>
+                      {s.active ? 'On' : 'Paused'}
+                    </Badge>
+                  </div>
+                  {!archived ? (
+                    <>
+                      <div className="flex flex-wrap items-start gap-2">
+                        <ActionButtonForm
+                          action={setScheduleActiveAction}
+                          hidden={{ schedule_id: s.id, active: s.active ? 'false' : 'true' }}
+                          label={s.active ? 'Pause' : 'Resume'}
+                          pendingLabel="Saving…"
+                        />
+                        <ActionButtonForm
+                          action={deleteScheduleAction}
+                          hidden={{ schedule_id: s.id }}
+                          label="Delete"
+                          variant="ghost"
+                          confirm="Delete this repeating request? Requests already sent stay as they are."
+                        />
+                      </div>
+                      <details>
+                        <summary className="cursor-pointer text-sm font-medium text-brand-700">
+                          Change
+                        </summary>
+                        <div className="mt-3">
+                          <ScheduleForm
+                            clientId={client.id}
+                            types={repeatableTypes}
+                            today={today}
+                            action={saveScheduleAction}
+                            initial={{
+                              id: s.id,
+                              documentTypeId: s.document_type_id,
+                              frequency: s.frequency,
+                              startDate: s.start_date,
+                              dayA: s.day_a,
+                              dayB: s.day_b,
+                              send: `${s.send_anchor}:${s.send_offset_days}`,
+                              due: s.due_days === null ? '' : String(s.due_days),
+                              businessName: s.business_name ?? '',
+                              note: s.note_to_client ?? '',
+                              notify: s.notify,
+                              lastPeriodEnd: lastPeriodEnd.get(s.id) ?? null,
+                            }}
+                          />
+                        </div>
+                      </details>
+                    </>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {!archived ? (
+          <details className="mt-4" open={(schedules ?? []).length === 0}>
+            <summary className="cursor-pointer text-sm font-semibold text-brand-700">
+              Add a repeating request
+            </summary>
+            <div className="mt-3">
+              <ScheduleForm
+                clientId={client.id}
+                types={repeatableTypes}
+                today={today}
+                action={saveScheduleAction}
+              />
+            </div>
+          </details>
+        ) : null}
+      </Card>
     </div>
   );
 }

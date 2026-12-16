@@ -15,6 +15,7 @@ const ACTION_GROUPS = [
   { value: 'client.', label: 'Client sign-ins and changes' },
   { value: 'client_user.', label: 'Approved users' },
   { value: 'request.', label: 'Requests' },
+  { value: 'schedule.', label: 'Repeating requests' },
   { value: 'upload.', label: 'Uploads' },
   { value: 'document_type.', label: 'Document types' },
   { value: 'bundle.', label: 'Bundles' },

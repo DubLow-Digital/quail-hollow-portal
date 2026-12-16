@@ -36,6 +36,7 @@ export default defineConfig({
       SP_HOSTNAME: 'example.sharepoint.com',
       ADMIN_ALLOWLIST: 'admin@example.test',
       ADMIN_EMAIL_LOGIN: 'true',
+      CRON_SECRET: 'e2e-only-cron-secret-0123456789abcdef',
     },
   },
 });

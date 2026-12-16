@@ -123,6 +123,16 @@ A submitted form is locked until Aleida asks for a redo; the client then re-ente
 - **Archiving** a client immediately blocks their sign-in and hides all of their requests.
   Archiving a business hides it from everyone; people keep their other accounts.
 
+### Repeating requests
+
+Aleida can set a document to be requested automatically every week, every 2 weeks, twice a
+month or every month. The settings are office-only: clients cannot read or change them, even
+straight from the database API. The requests are created by a daily job that answers only
+Vercel Cron, which must present a long secret kept in Vercel's settings; any other caller is
+refused. The job only creates requests and emails the client, exactly as Aleida would by hand;
+it never touches files. It records each request it creates in the audit log, and its own log
+holds counts only.
+
 ### Notion and Lead Alchemist sync
 
 Client contact details are kept in step with the firm's Notion CRM and Lead Alchemist through

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { REQUEST_STATUS, formatDate } from '@/lib/status';
 import { firmDateStamp } from '@/lib/naming/filename';
 import { Badge, EmptyState, cx } from '@/components/ui';
-import { documentLabel } from '@/lib/requests/document-label';
+import { requestTitle } from '@/lib/requests/document-label';
 import type { ClientKind, RequestStatus } from '@/lib/db/types';
 import { isOutstanding } from '@/lib/clients/accounts';
 
@@ -24,6 +24,8 @@ export interface ChecklistRequest {
   id: string;
   status: RequestStatus;
   tax_year: number | null;
+  period_start?: string | null;
+  period_end?: string | null;
   business_name: string | null;
   redo_note: string | null;
   due_date: string | null;
@@ -149,8 +151,7 @@ export function Checklist({
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <p className="text-lg font-medium text-brand-900">
-                          {documentLabel(r.document_types)}
-                          {r.tax_year ? ` (${r.tax_year})` : ''}
+                          {requestTitle(r.document_types, r)}
                         </p>
                         {r.business_name && r.business_name !== active.name ? (
                           <p className="text-sm text-neutral-600">For {r.business_name}</p>
@@ -207,10 +208,7 @@ export function Checklist({
                     <span aria-hidden="true" className="text-sage-700">
                       ✓
                     </span>
-                    <span>
-                      {documentLabel(r.document_types)}
-                      {r.tax_year ? ` (${r.tax_year})` : ''}
-                    </span>
+                    <span>{requestTitle(r.document_types, r)}</span>
                   </span>
                   <Badge tone={REQUEST_STATUS[r.status].tone}>
                     {REQUEST_STATUS[r.status].client}

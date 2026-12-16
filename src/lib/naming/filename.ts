@@ -1,9 +1,10 @@
 /**
  * Builds Quail Hollow's final filenames from a per-document-type template.
  *
- * Default: {FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{YYYY-MM-DD}.{ext}
+ * Default: {FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}
  *   -> JSmith_DriversLicense_2026-11-12.pdf
  *   -> JSmith_FederalReturn_2025_2026-11-12.pdf
+ *   -> JSmith_Payroll_2026-12-01-to-2026-12-15_2026-12-16.pdf (a repeating request's period)
  *
  * Grammar: literal characters [A-Za-z0-9_-], tokens in {Braces}, and optional groups in
  * [brackets] that are dropped unless every token inside has a value. Templates must end
@@ -11,7 +12,13 @@
  * on file, which is normalized here.
  */
 
+import { periodFilenamePart } from '@/lib/recurring/schedule';
+
 export const DEFAULT_NAMING_TEMPLATE =
+  '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}';
+
+/** The default before repeating requests; document types still using it are moved to the new one. */
+export const PREVIOUS_DEFAULT_NAMING_TEMPLATE =
   '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{YYYY-MM-DD}.{ext}';
 
 export const NAMING_TOKENS = [
@@ -21,6 +28,7 @@ export const NAMING_TOKENS = [
   'DocSlug',
   'TaxYear',
   'Business',
+  'Period',
   'YYYY-MM-DD',
   'ext',
 ] as const;
@@ -37,6 +45,8 @@ export interface NamingInput {
   docSlug: string;
   taxYear?: number | null | undefined;
   businessName?: string | null | undefined;
+  /** A repeating request's period (calendar dates, YYYY-MM-DD). */
+  period?: { start: string; end: string } | null | undefined;
   extension: string;
   date: Date;
 }
@@ -165,6 +175,12 @@ function tokenValues(input: NamingInput): Record<NamingToken, string> {
     DocSlug: cleanFilenamePart(input.docSlug),
     TaxYear: /^\d{4}$/.test(year) ? year : '',
     Business: cleanFilenamePart(titleCaseName(input.businessName ?? '')),
+    Period:
+      input.period &&
+      /^\d{4}-\d{2}-\d{2}$/.test(input.period.start) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(input.period.end)
+        ? periodFilenamePart(input.period.start, input.period.end)
+        : '',
     'YYYY-MM-DD': firmDateStamp(input.date),
     ext: input.extension,
   };

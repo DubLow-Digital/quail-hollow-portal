@@ -41,21 +41,32 @@ Added Nov 18 (in review): **continue on your phone**. A client signed in on a co
 a QR code on an open item; the phone opens that item, signed in for that item only (30 minutes
 at most), and the computer shows when the file arrives (`docs/security-summary.md`).
 
-Added Dec 14 (in review, [#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13)): **forms**. A document type can be a form Aleida builds in admin
+Added Dec 14 (live Dec 15, [#13](https://github.com/DubLow-Digital/quail-hollow-portal/pull/13)): **forms**. A document type can be a form Aleida builds in admin
 (questions, repeating sections, tables, preview, sample PDF). Clients fill it in, drafts save as
 they go, and the submitted answers arrive in SharePoint as one PDF through the normal upload
 path. Starter forms: Dependent Card and Check Register (office rows pasted from Excel or a CSV
 when requesting). SSNs and Protected answers stay in the browser and the PDF only
-(`docs/security-summary.md`). Before merging, run `supabase/update-2026-12-14-forms.sql`.
+(`docs/security-summary.md`).
 
-Added Dec 14 (in review, [#14](https://github.com/DubLow-Digital/quail-hollow-portal/pull/14), stacked on #13): **businesses as accounts, and view as**.
+Added Dec 14 (live Dec 15, [#14](https://github.com/DubLow-Digital/quail-hollow-portal/pull/14)): **businesses as accounts, and view as**.
 A business is its own account (`clients.kind = 'business'`), filed under an individual client,
 with its own SharePoint folder (`{client folder}/Businesses/{name}` or linked), requests and
 files named after the business. People get access per account (one `client_users` row per
 account, one sign-in shared by all of a person's rows, checked by the database); RLS reads use
 `private.current_client_ids()`. Clients with more than one account get a switcher; admins get a
-"Who sees what" grid per family and a read-only, audited **View as** for any person. Before
-merging (after the forms SQL), run `supabase/update-2026-12-15-business-accounts.sql`.
+"Who sees what" grid per family and a read-only, audited **View as** for any person.
+
+Added Dec 16 (in review, [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)): **repeating requests**. A
+`request_schedules` row asks for one document per period (weekly, every 2 weeks, twice a month
+on two start days, or monthly on a start day) for one client or business. A daily Vercel Cron
+job (`/api/cron/recurring-requests`, 11:00 UTC, Bearer `CRON_SECRET`) creates each period's
+request on its send date (period start or end plus an offset), with its own due date, at most
+one per schedule and period (unique index), catching up at most 6 missed periods, and emails
+the client once per run. The `{year}` folder and tax year come from the period's end; the
+default naming rule adds `[_{Period}]`. Starting, changing or resuming never backfills or
+repeats covered days. Forms that need office rows each time cannot repeat. Admin card on the
+client and business page with a live preview. Before merging, run
+`supabase/update-2026-12-16-recurring-requests.sql` and set `CRON_SECRET` in Vercel.
 
 ### Tests
 
@@ -83,10 +94,15 @@ Configured in Vercel (names only): Supabase (integration), `AUTH_SECRET`, `ADMIN
 `APP_BASE_URL`, `MS_TENANT_ID`, `MS_PORTAL_CLIENT_ID` / `_SECRET`, `MS_ADMIN_CLIENT_ID` /
 `_SECRET`, `SP_SITE_ID`, `SP_DRIVE_ID`, `SP_CLIENT_ROOT_FOLDER_ID`, `SP_HOSTNAME`,
 `SYNC_HUB_URL`, `SYNC_HUB_SECRET`, `FILES_DEMO`, `ADMIN_EMAIL_LOGIN`, `RESEND_API_KEY`,
-`EMAIL_FROM` (Nov 14; sending domain `notify.quailhollowaccounting.com` is verified in Resend,
+`EMAIL_FROM`, and from #15 `CRON_SECRET` (Nov 14; sending domain `notify.quailhollowaccounting.com` is verified in Resend,
 and Supabase already sends sign-in codes through Resend).
 
 Still to do:
+
+- **Before merging repeating requests (#15):** run
+  `supabase/update-2026-12-16-recurring-requests.sql` once in the Supabase SQL editor, and add
+  `CRON_SECRET` (at least 16 characters, `openssl rand -hex 32`) to the portal's Vercel
+  production settings. Vercel Cron calls the job only on production deployments.
 
 - **Before merging the front-and-back pull request (#6):** run
   `supabase/update-2026-11-17-front-back.sql` once in the Supabase SQL editor.

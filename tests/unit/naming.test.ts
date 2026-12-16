@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_NAMING_TEMPLATE,
   NamingTemplateError,
+  PREVIOUS_DEFAULT_NAMING_TEMPLATE,
   buildFilename,
   cleanFilenamePart,
   firmDateStamp,
@@ -46,6 +47,27 @@ describe('buildFilename', () => {
         extension: 'jpg',
       }),
     ).toBe('TTest_DriversLicense_2026-11-12.jpg');
+  });
+
+  it('adds a repeating request period, and leaves it out otherwise', () => {
+    const period = { start: '2026-12-01', end: '2026-12-15' };
+    expect(buildFilename(DEFAULT_NAMING_TEMPLATE, { ...base, docSlug: 'Payroll', period })).toBe(
+      'JSmith_Payroll_2026-12-01-to-2026-12-15_2026-11-12.pdf',
+    );
+    expect(buildFilename(DEFAULT_NAMING_TEMPLATE, { ...base, period: null })).toBe(
+      'JSmith_DriversLicense_2026-11-12.pdf',
+    );
+    // A malformed period is never written into a filename.
+    expect(
+      buildFilename(DEFAULT_NAMING_TEMPLATE, {
+        ...base,
+        period: { start: '../x', end: '2026-12-15' },
+      }),
+    ).toBe('JSmith_DriversLicense_2026-11-12.pdf');
+    // The previous default still works for types that keep it.
+    expect(buildFilename(PREVIOUS_DEFAULT_NAMING_TEMPLATE, { ...base, period })).toBe(
+      'JSmith_DriversLicense_2026-11-12.pdf',
+    );
   });
 
   it('drops the optional tax year group when there is no year', () => {

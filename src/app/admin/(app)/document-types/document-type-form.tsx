@@ -69,6 +69,24 @@ export function DocumentTypeForm({
       return `⚠ ${(err as Error).message}`;
     }
   }, [template, slug, requiresYear]);
+  // A repeating request also has a period (for example the 1st to the 15th).
+  const repeatingPreview = useMemo(() => {
+    if (!template.includes('{Period}')) return null;
+    try {
+      return buildFilename(template, {
+        firstName: 'Jane',
+        lastName: 'Smith',
+        docSlug: slug || 'DocSlug',
+        taxYear: requiresYear ? new Date().getFullYear() - 1 : null,
+        businessName: 'Acme Widgets',
+        period: { start: '2026-12-01', end: '2026-12-15' },
+        extension: 'pdf',
+        date: new Date('2026-12-16T15:00:00Z'),
+      });
+    } catch {
+      return null;
+    }
+  }, [template, slug, requiresYear]);
 
   return (
     <form action={formAction} className="space-y-4" noValidate>
@@ -149,9 +167,17 @@ export function DocumentTypeForm({
         hint={
           <>
             Tokens:{' '}
-            {'{FirstInitial} {FirstName} {LastName} {DocSlug} {TaxYear} {Business} {YYYY-MM-DD}'}.
-            Wrap optional parts in [ ]. Must end with .{'{ext}'}. Example:{' '}
-            <code className="font-mono">{preview}</code>
+            {
+              '{FirstInitial} {FirstName} {LastName} {DocSlug} {TaxYear} {Business} {Period} {YYYY-MM-DD}'
+            }
+            . {'{Period}'} is the period of a repeating request. Wrap optional parts in [ ]. Must
+            end with .{'{ext}'}. Example: <code className="font-mono">{preview}</code>
+            {repeatingPreview ? (
+              <>
+                {' '}
+                Repeating: <code className="font-mono">{repeatingPreview}</code>
+              </>
+            ) : null}
           </>
         }
       >

@@ -29,6 +29,12 @@ const ALLOWED_KEYS = new Set([
   'step',
   'captureMethod',
   'folderDepth',
+  'scheduleId',
+  'due',
+  'created',
+  'skipped',
+  'emailed',
+  'failed',
 ]);
 
 export function sanitizeFields(

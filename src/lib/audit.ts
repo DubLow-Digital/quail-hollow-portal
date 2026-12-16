@@ -62,10 +62,22 @@ export type AuditAction =
   | 'client_user.made_primary'
   | 'client_user.sign_in_reset'
   | 'form.draft_saved'
-  | 'admin.viewed_as';
+  | 'admin.viewed_as'
+  | 'schedule.created'
+  | 'schedule.updated'
+  | 'schedule.paused'
+  | 'schedule.resumed'
+  | 'schedule.deleted';
 
 export type AuditTarget =
-  'client' | 'client_user' | 'admin' | 'request' | 'upload' | 'document_type' | 'bundle';
+  | 'client'
+  | 'client_user'
+  | 'admin'
+  | 'request'
+  | 'upload'
+  | 'document_type'
+  | 'bundle'
+  | 'schedule';
 
 type MetaValue = string | number | boolean | null;
 

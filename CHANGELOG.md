@@ -12,6 +12,49 @@ effect (for example a typo in a comment) can carry the `no-changelog` label inst
 Operations entries record setup changes outside the code (Vercel settings, Supabase, Microsoft
 Entra) by name only, never their values.
 
+## 2026-12-16
+
+### Added
+
+- **Repeating requests.** On any client's or business's page, Aleida can now ask for the same
+  document automatically every week, every 2 weeks, twice a month (for example the 1st – 15th
+  and the 16th – end of the month, or any two start days) or every month. It works for any
+  document type, uploads and forms alike, and each client or business has its own settings. She
+  chooses when each request goes out (for example on the last day of each period, or 2 days
+  after it ends), when it is due, a note and whether the client is emailed, and sees the next
+  three requests before saving. Each period gets its own request, shown with its dates on the
+  checklist, in the email and in Aleida's new-upload email (for example "Payroll Form, Dec 1 –
+  15, 2026"), and the file name includes the period
+  (`MSample_PayrollForm_2026-12-01-to-2026-12-15_2026-12-16.pdf`). A repeating request can be
+  paused, resumed, changed or deleted; requests already sent stay as they are, and a change
+  never asks again for days already covered. Forms whose rows the office fills in each time
+  (like the Check Register) cannot repeat on their own. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+
+### Changed
+
+- **File names can include the period.** The default naming rule gained an optional
+  `{Period}` part. It is empty for one-off requests, so their file names do not change, and
+  document types still on the old default rule were moved to the new one. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+
+### Security
+
+- **The daily job answers only Vercel Cron.** Repeating requests are created by a job that
+  runs early each morning (6 a.m. Eastern in winter, 7 a.m. in summer). It refuses any call
+  without the secret Vercel Cron sends, and logs counts only. Clients cannot read or change
+  repeating request settings, even straight from the database API (covered by new database
+  tests). Every change to a repeating request is in the audit log (`schedule.*`), and each
+  request the job creates is recorded as `request.created` by the system. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+
+### Operations
+
+- **Database update for repeating requests.** Run
+  `supabase/update-2026-12-16-recurring-requests.sql` once in the Supabase SQL editor before this
+  change is merged. It is safe to run twice; its last table counts repeating requests, requests
+  with a period and document types whose file names include the period. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+- **New Vercel setting `CRON_SECRET`.** Production needs `CRON_SECRET` (at least 16 characters)
+  for the daily job to run; Vercel Cron sends it by itself. Without it, repeating requests can
+  be set up but none go out. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+
 ## 2026-12-14
 
 ### Added

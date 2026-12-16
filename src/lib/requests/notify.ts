@@ -12,7 +12,8 @@ import {
 import { serviceSupabase } from '@/lib/supabase/admin';
 import { formatDate } from '@/lib/status';
 import type { ActorType } from '@/lib/db/types';
-import { documentLabel } from '@/lib/requests/document-label';
+import { documentLabel, requestTitle } from '@/lib/requests/document-label';
+import { periodLabel } from '@/lib/recurring/schedule';
 
 /**
  * Notification emails. Each send is recorded in the audit log (email.sent / email.failed)
@@ -86,18 +87,30 @@ export async function notifyDocumentsRequested(
       .maybeSingle(),
     db
       .from('document_requests')
-      .select('tax_year, business_name, document_types(name, sort_order, requires_front_back)')
+      .select(
+        'tax_year, business_name, due_date, period_start, period_end, document_types(name, sort_order, requires_front_back)',
+      )
       .in('id', requestIds),
   ]);
   if (!client || client.status === 'archived' || !requests?.length) return false;
 
   const items = requests
-    .sort((a, b) => (a.document_types?.sort_order ?? 0) - (b.document_types?.sort_order ?? 0))
-    .map((r) => ({
-      name: documentLabel(r.document_types),
-      taxYear: r.tax_year,
-      businessName: r.business_name,
-    }));
+    .sort(
+      (a, b) =>
+        (a.document_types?.sort_order ?? 0) - (b.document_types?.sort_order ?? 0) ||
+        (a.period_start ?? '').localeCompare(b.period_start ?? ''),
+    )
+    .map((r) => {
+      const repeating = Boolean(r.period_start && r.period_end);
+      return {
+        name: documentLabel(r.document_types),
+        taxYear: r.tax_year,
+        businessName: r.business_name,
+        period: repeating ? periodLabel(r.period_start!, r.period_end!) : null,
+        // Repeating requests each carry their own due date.
+        due: repeating && r.due_date ? formatDate(r.due_date) : null,
+      };
+    });
   const ok = await sendToAll(
     await approvedRecipients(clientId, client),
     (firstName) =>
@@ -194,7 +207,7 @@ export async function notifyNewUpload(uploadId: string): Promise<boolean> {
   const { data: upload } = await serviceSupabase()
     .from('uploads')
     .select(
-      'id, client_id, clients(kind, business_name, first_name, last_name), document_requests(tax_year, document_types(name, requires_front_back))',
+      'id, client_id, clients(kind, business_name, first_name, last_name), document_requests(tax_year, period_start, period_end, document_types(name, requires_front_back))',
     )
     .eq('id', uploadId)
     .maybeSingle();
@@ -207,8 +220,13 @@ export async function notifyNewUpload(uploadId: string): Promise<boolean> {
   }
   const email = newUploadEmail({
     clientName: accountName(upload.clients),
-    documentName: documentLabel(upload.document_requests?.document_types, 'a document'),
-    taxYear: upload.document_requests?.tax_year ?? null,
+    // A repeating request names its period ("Payroll Form, Dec 1 – 15, 2026").
+    documentName: upload.document_requests?.period_start
+      ? requestTitle(upload.document_requests.document_types, upload.document_requests)
+      : documentLabel(upload.document_requests?.document_types, 'a document'),
+    taxYear: upload.document_requests?.period_start
+      ? null
+      : (upload.document_requests?.tax_year ?? null),
     adminUrl: `${appEnv().APP_BASE_URL}/admin/clients/${upload.client_id}`,
   });
   const { ok } = await sendEmail({
