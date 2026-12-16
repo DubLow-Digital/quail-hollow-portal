@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { requireAdmin } from '@/lib/auth/admin';
 import { serviceSupabase } from '@/lib/supabase/admin';
 import { UUID_RE } from '@/lib/actions';
-import { documentLabel } from '@/lib/requests/document-label';
+import { documentLabel, withNumber } from '@/lib/requests/document-label';
 import {
   CLIENT_STATUS,
   REQUEST_STATUS,
@@ -109,7 +109,7 @@ export default async function ClientDetailPage({
     db
       .from('document_requests')
       .select(
-        'id, status, tax_year, business_name, note_to_client, redo_note, requested_at, due_date, status_changed_at, schedule_id, period_start, period_end, document_types(name, sort_order, requires_front_back, kind, form_schema), uploads(id, final_filename, size_bytes, page_count, capture_method, status, uploaded_at, started_at, sharepoint_web_url, failure_reason, sender:client_users(first_name, last_name))',
+        'id, status, tax_year, business_name, note_to_client, redo_note, requested_at, due_date, status_changed_at, schedule_id, period_start, period_end, series, document_types(name, sort_order, requires_front_back, kind, form_schema), uploads(id, final_filename, size_bytes, page_count, capture_method, status, uploaded_at, started_at, sharepoint_web_url, failure_reason, sender:client_users(first_name, last_name))',
       )
       .eq('client_id', id)
       .order('requested_at', { ascending: false }),
@@ -127,7 +127,7 @@ export default async function ClientDetailPage({
     db
       .from('request_schedules')
       .select(
-        'id, document_type_id, frequency, start_date, day_a, day_b, send_anchor, send_offset_days, due_days, business_name, note_to_client, notify, active, next_period_start, document_types(name, requires_front_back)',
+        'id, document_type_id, seq, frequency, start_date, day_a, day_b, send_anchor, send_offset_days, due_days, business_name, note_to_client, notify, active, next_period_start, document_types(name, requires_front_back)',
       )
       .eq('client_id', id)
       .order('created_at'),
@@ -168,6 +168,23 @@ export default async function ClientDetailPage({
     const seen = lastPeriodEnd.get(r.schedule_id);
     if (!seen || r.period_end > seen) lastPeriodEnd.set(r.schedule_id, r.period_end);
   }
+  // Numbers in use per document: several for one document read "Payroll Form 1", "… 2".
+  const numbersByType = new Map<string, { id: string; seq: number }[]>();
+  for (const s of schedules ?? []) {
+    numbersByType.set(s.document_type_id, [
+      ...(numbersByType.get(s.document_type_id) ?? []),
+      { id: s.id, seq: s.seq },
+    ]);
+  }
+  const numbersInUse = (exceptId?: string) =>
+    Object.fromEntries(
+      [...numbersByType].map(([typeId, list]) => [
+        typeId,
+        list.filter((x) => x.id !== exceptId).map((x) => x.seq),
+      ]),
+    );
+  const scheduleNumber = (s: { document_type_id: string; seq: number }) =>
+    (numbersByType.get(s.document_type_id)?.length ?? 0) > 1 ? s.seq : null;
   const repeatableTypes = (types ?? []).map((t) => ({
     id: t.id,
     name: t.name,
@@ -558,7 +575,7 @@ export default async function ClientDetailPage({
                   <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <p className="font-medium text-brand-900">
-                        {documentLabel(r.document_types)}
+                        {documentLabel(withNumber(r.document_types, r.series))}
                         {r.period_start && r.period_end
                           ? ` · ${periodLabel(r.period_start, r.period_end)}`
                           : r.tax_year
@@ -701,7 +718,7 @@ export default async function ClientDetailPage({
                   <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <p className="font-medium text-brand-900">
-                        {documentLabel(s.document_types)}
+                        {documentLabel(withNumber(s.document_types, scheduleNumber(s)))}
                         {s.business_name ? ` · ${s.business_name}` : ''}
                       </p>
                       <p className="text-xs text-neutral-500">
@@ -750,9 +767,11 @@ export default async function ClientDetailPage({
                             types={repeatableTypes}
                             today={today}
                             action={saveScheduleAction}
+                            numbersInUse={numbersInUse(s.id)}
                             initial={{
                               id: s.id,
                               documentTypeId: s.document_type_id,
+                              seq: s.seq,
                               frequency: s.frequency,
                               startDate: s.start_date,
                               dayA: s.day_a,
@@ -785,6 +804,7 @@ export default async function ClientDetailPage({
                 types={repeatableTypes}
                 today={today}
                 action={saveScheduleAction}
+                numbersInUse={numbersInUse()}
               />
             </div>
           </details>

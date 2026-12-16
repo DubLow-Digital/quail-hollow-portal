@@ -16,7 +16,10 @@ const UPDATE_SQL = readFileSync(
   'utf8',
 );
 const OLD_DEFAULT = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{YYYY-MM-DD}.{ext}';
-const NEW_DEFAULT = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}';
+// The default from the first copy of this update (it named the period and the send date).
+const FIRST_COPY_DEFAULT =
+  '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}';
+const NEW_DEFAULT = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{PeriodOrDate}.{ext}';
 
 const MORGAN = '00000000-0000-4000-8000-0000000000a1';
 const QUINN = '00000000-0000-4000-8000-0000000000b2';
@@ -122,10 +125,12 @@ describe('request_schedules', () => {
   });
 
   it('accepts each frequency with the right days only', async () => {
+    let seq = 10;
     const bad = async (extra: Record<string, unknown>) => {
       await client.query('savepoint s');
       try {
-        await insertSchedule(ids.morgan!, extra);
+        // Each its own number: one account may have several for the same document.
+        await insertSchedule(ids.morgan!, { seq: seq++, ...extra });
         await client.query('release savepoint s');
         return false;
       } catch {
@@ -179,6 +184,58 @@ describe('request_schedules', () => {
       expect(rows[0].n).toBe(0);
     } finally {
       await client.query('rollback');
+    }
+  });
+});
+
+describe('numbered schedules', () => {
+  it('lets an account have several for one document, each with its own number', async () => {
+    await client.query('begin');
+    try {
+      const { rows } = await client.query('select seq from request_schedules where id = $1', [
+        ids.schedule,
+      ]);
+      expect(rows[0].seq).toBe(1);
+      await insertSchedule(ids.morgan!, { seq: 2, frequency: 'monthly', day_a: 1 });
+      await client.query('savepoint s');
+      await expect(insertSchedule(ids.morgan!, { seq: 2 })).rejects.toMatchObject({
+        code: '23505',
+      });
+      await client.query('rollback to savepoint s');
+      // The same number is fine for another account.
+      await insertSchedule(ids.quinn!, { seq: 2 });
+      for (const seq of [0, 100]) {
+        await client.query('savepoint s');
+        await expect(insertSchedule(ids.morgan!, { seq })).rejects.toMatchObject({
+          code: '23514',
+        });
+        await client.query('rollback to savepoint s');
+      }
+    } finally {
+      await client.query('rollback');
+    }
+  });
+
+  it('lets a client read the number of their own requests', async () => {
+    await client.query('begin');
+    try {
+      await client.query('update document_requests set series = 2 where id = $1', [ids.request]);
+      await client.query('savepoint s');
+      await expect(
+        client.query('update document_requests set series = 0 where id = $1', [ids.request]),
+      ).rejects.toMatchObject({ code: '23514' });
+      await client.query('rollback to savepoint s');
+    } finally {
+      await client.query('rollback');
+    }
+    await client.query('update document_requests set series = 2 where id = $1', [ids.request]);
+    try {
+      await asRole(client, 'authenticated', MORGAN, async (q) => {
+        const { rows } = await q('select id, series from document_requests');
+        expect(rows).toEqual([{ id: ids.request, series: 2 }]);
+      });
+    } finally {
+      await client.query('update document_requests set series = null where id = $1', [ids.request]);
     }
   });
 });
@@ -237,7 +294,7 @@ describe('document_requests periods', () => {
 });
 
 describe('file names', () => {
-  it('gives new document types the default that includes the period', () => {
+  it('gives new document types the short default that names the period', () => {
     expect(ids.typeTemplate).toBe(NEW_DEFAULT);
   });
 });
@@ -255,8 +312,9 @@ describe('update SQL', () => {
       await db.client.query(
         `insert into document_types (name, slug_for_filename, accepted_mime, max_mb, naming_template)
          values ('Old Default', 'OldDefault', array['application/pdf'], 25, $1),
+                ('First Copy', 'FirstCopy', array['application/pdf'], 25, $2),
                 ('Custom', 'Custom', array['application/pdf'], 25, '{LastName}_{DocSlug}.{ext}')`,
-        [OLD_DEFAULT],
+        [OLD_DEFAULT, FIRST_COPY_DEFAULT],
       );
       const first = await db.client.query(UPDATE_SQL);
       const report = (Array.isArray(first) ? first.at(-1) : first) as pg.QueryResult;
@@ -269,12 +327,63 @@ describe('update SQL', () => {
       await db.client.query(UPDATE_SQL);
       const { rows } = await db.client.query(
         `select slug_for_filename, naming_template from document_types
-         where slug_for_filename in ('OldDefault', 'Custom') order by slug_for_filename`,
+         where slug_for_filename in ('OldDefault', 'FirstCopy', 'Custom')
+         order by slug_for_filename`,
       );
       expect(rows).toEqual([
         { slug_for_filename: 'Custom', naming_template: '{LastName}_{DocSlug}.{ext}' },
+        { slug_for_filename: 'FirstCopy', naming_template: NEW_DEFAULT },
         { slug_for_filename: 'OldDefault', naming_template: NEW_DEFAULT },
       ]);
+    } finally {
+      await db.drop();
+    }
+  }, 60_000);
+
+  it('brings a database that ran the first copy up to date, numbering its schedules', async () => {
+    const db = await createTestDatabase({ stopBefore: MIGRATION });
+    try {
+      await db.client.query(UPDATE_SQL);
+      // Undo what the first copy did not have yet.
+      await db.client.query(`
+        drop index request_schedules_number;
+        alter table request_schedules drop column seq;
+        alter table document_requests drop column series;
+        alter table document_types alter column naming_template set default '${FIRST_COPY_DEFAULT}';
+      `);
+      const person = await db.client.query(
+        `insert into clients (first_name, last_name, email, status)
+         values ('Morgan', 'Sample', 'morgan.sample@example.test', 'active') returning id`,
+      );
+      const type = await db.client.query(
+        `insert into document_types (name, slug_for_filename, accepted_mime, max_mb)
+         values ('Payroll Form', 'PayrollForm', array['application/pdf'], 25)
+         returning id, naming_template`,
+      );
+      expect(type.rows[0].naming_template).toBe(FIRST_COPY_DEFAULT);
+      for (const made of ['2026-12-01T10:00:00Z', '2026-12-02T10:00:00Z']) {
+        await db.client.query(
+          `insert into request_schedules
+             (client_id, document_type_id, frequency, start_date, next_period_start, created_at)
+           values ($1, $2, 'weekly', '2026-12-07', '2026-12-07', $3)`,
+          [person.rows[0].id, type.rows[0].id, made],
+        );
+      }
+      await db.client.query(UPDATE_SQL);
+      const schedules = await db.client.query(
+        'select seq from request_schedules order by created_at',
+      );
+      expect(schedules.rows).toEqual([{ seq: 1 }, { seq: 2 }]);
+      const types = await db.client.query(
+        'select naming_template from document_types where id = $1',
+        [type.rows[0].id],
+      );
+      expect(types.rows[0].naming_template).toBe(NEW_DEFAULT);
+      const series = await db.client.query(
+        `select count(*)::int as n from information_schema.columns
+         where table_name = 'document_requests' and column_name = 'series'`,
+      );
+      expect(series.rows[0].n).toBe(1);
     } finally {
       await db.drop();
     }

@@ -133,6 +133,11 @@ refused. The job only creates requests and emails the client, exactly as Aleida 
 it never touches files. It records each request it creates in the audit log, and its own log
 holds counts only.
 
+File names are kept short so that every file still opens from the office's OneDrive on Windows
+(260 characters for the whole path). The portal still decides every name and folder itself;
+when a path would run long, it shortens the person's or business's name in the file name and
+logs only the length, never the name or the path.
+
 ### Notion and Lead Alchemist sync
 
 Client contact details are kept in step with the firm's Notion CRM and Lead Alchemist through

@@ -24,17 +24,27 @@ Entra) by name only, never their values.
   after it ends), when it is due, a note and whether the client is emailed, and sees the next
   three requests before saving. Each period gets its own request, shown with its dates on the
   checklist, in the email and in Aleida's new-upload email (for example "Payroll Form, Dec 1 –
-  15, 2026"), and the file name includes the period
-  (`MSample_PayrollForm_2026-12-01-to-2026-12-15_2026-12-16.pdf`). A repeating request can be
-  paused, resumed, changed or deleted; requests already sent stay as they are, and a change
-  never asks again for days already covered. Forms whose rows the office fills in each time
-  (like the Check Register) cannot repeat on their own. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+  15, 2026"). A repeating request can be paused, resumed, changed or deleted; requests already
+  sent stay as they are, and a change never asks again for days already covered. Forms whose
+  rows the office fills in each time (like the Check Register) cannot repeat on their own. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+- **The same document can repeat more than once on one account.** For example two payroll
+  forms on different schedules. They are numbered everywhere so they are easy to tell apart:
+  "Payroll Form 1" and "Payroll Form 2" on the checklist, in emails, on Aleida's page and in
+  the file names (`MSample_PayrollForm2_2026-12-01to15.pdf`). With only one, there is no
+  number. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
 
 ### Changed
 
-- **File names can include the period.** The default naming rule gained an optional
-  `{Period}` part. It is empty for one-off requests, so their file names do not change, and
-  document types still on the old default rule were moved to the new one. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
+- **Shorter file names, so files open on Windows.** OneDrive on Windows stops at 260
+  characters for the whole path, folders included. A repeating request is now named for the
+  period it covers, written short, instead of the day it was sent
+  (`MSample_PayrollForm_2026-12-01to15.pdf`, or `MSample_PayrollForm_2026-12.pdf` for a whole
+  month), and the year is not repeated when the period already shows it. Every file name now
+  stays within 80 characters, and less in deep folders such as a business inside a client's
+  folder: long last names, business names and document names are shortened a word at a time
+  (`RiverGlidesBoatTours_PayrollForm2_2026-12-01to15.pdf`), never the dates. One-off requests
+  keep the same names as before (`JSmith_W2_2025_2026-11-12.pdf`). Document types on the
+  default naming rule were moved to the new one; rules Aleida set by hand are unchanged. [#15](https://github.com/DubLow-Digital/quail-hollow-portal/pull/15)
 
 ### Security
 

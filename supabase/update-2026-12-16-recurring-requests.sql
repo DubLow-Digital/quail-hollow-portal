@@ -1,8 +1,9 @@
 -- One-time database update for December 16, 2026 (repeating document requests: weekly,
--- every 2 weeks, twice a month or monthly, set for each client or business). Paste into the
--- Supabase SQL editor and run once BEFORE merging the repeating requests pull request. Safe
--- to run more than once. Same as supabase/migrations/20261216000001_recurring_requests.sql,
--- plus a short report at the end.
+-- every 2 weeks, twice a month or monthly, set for each client or business, numbered when an
+-- account has several for the same document, with short file names). Paste into the
+-- Supabase SQL editor and run BEFORE merging the repeating requests pull request. Safe to
+-- run more than once: if you ran an earlier copy of this file, run this one too. Same as
+-- supabase/migrations/20261216000001_recurring_requests.sql, plus a short report at the end.
 
 -- ---------------------------------------------------------------------------
 -- request_schedules
@@ -87,6 +88,28 @@ alter table public.request_schedules enable row level security;
 revoke all on public.request_schedules from anon, authenticated;
 grant all on public.request_schedules to service_role;
 
+-- Several repeating requests for the same document on one account are numbered
+-- ("Payroll Form 1", "Payroll Form 2"). A new one takes the lowest number that is free.
+alter table public.request_schedules add column if not exists seq smallint not null default 1;
+
+alter table public.request_schedules drop constraint if exists request_schedules_seq_check;
+alter table public.request_schedules
+  add constraint request_schedules_seq_check check (seq between 1 and 99);
+
+-- Schedules set up before numbering all have 1: number them in the order they were made.
+update public.request_schedules s
+set seq = numbered.n
+from (
+  select id,
+         row_number() over (partition by client_id, document_type_id order by created_at, id) as n,
+         count(*) over (partition by client_id, document_type_id, seq) as same
+  from public.request_schedules
+) numbered
+where numbered.id = s.id and numbered.same > 1 and s.seq <> numbered.n;
+
+create unique index if not exists request_schedules_number
+  on public.request_schedules (client_id, document_type_id, seq);
+
 -- ---------------------------------------------------------------------------
 -- document_requests: the period a repeating request covers
 -- ---------------------------------------------------------------------------
@@ -108,22 +131,36 @@ alter table public.document_requests
 create unique index if not exists document_requests_schedule_period
   on public.document_requests (schedule_id, period_start);
 
--- Clients see which period a request is for, never the schedule.
-grant select (period_start, period_end) on public.document_requests to authenticated;
+-- Which numbered repeating request this is, when the account has more than one for the
+-- same document ("Payroll Form 2"); null otherwise.
+alter table public.document_requests add column if not exists series smallint;
+
+alter table public.document_requests drop constraint if exists document_requests_series_check;
+alter table public.document_requests
+  add constraint document_requests_series_check check (series is null or series between 1 and 99);
+
+-- Clients see which period (and number) a request is for, never the schedule.
+grant select (period_start, period_end, series) on public.document_requests to authenticated;
 
 -- ---------------------------------------------------------------------------
--- File names: the default includes the period when there is one
+-- File names: short, so paths still open on Windows through OneDrive. A repeating request
+-- is named for its period instead of the day it was sent (JSmith_PayrollForm_2026-12-01to15
+-- .pdf); others keep the day it was sent (JSmith_W2_2025_2026-11-12.pdf).
 -- ---------------------------------------------------------------------------
 alter table public.document_types
   alter column naming_template
-  set default '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}';
+  set default '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{PeriodOrDate}.{ext}';
 
+-- Types still on an earlier default move to the new one; templates set by hand stay.
 update public.document_types
-set naming_template = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}'
-where naming_template = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{YYYY-MM-DD}.{ext}';
+set naming_template = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{PeriodOrDate}.{ext}'
+where naming_template in (
+  '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{YYYY-MM-DD}.{ext}',
+  '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}'
+);
 
--- Report: the new table and columns are in place, and how many document types now include
--- the period in their file names.
+-- Report: the new table and columns are in place, and how many document types use the
+-- new short file names.
 select 'repeating requests set up' as what, count(*)::int as how_many
 from public.request_schedules
 union all
@@ -131,6 +168,6 @@ select 'requests with a period', count(*)::int
 from public.document_requests
 where period_start is not null
 union all
-select 'document types whose file name includes the period', count(*)::int
+select 'document types using the short file names', count(*)::int
 from public.document_types
-where naming_template like '%{Period}%';
+where naming_template like '%{PeriodOrDate}%';

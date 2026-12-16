@@ -182,6 +182,7 @@ export type Database = {
           schedule_id: string | null;
           period_start: string | null;
           period_end: string | null;
+          series: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -204,6 +205,7 @@ export type Database = {
           schedule_id?: string | null;
           period_start?: string | null;
           period_end?: string | null;
+          series?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -231,6 +233,7 @@ export type Database = {
           notify: boolean;
           active: boolean;
           next_period_start: string;
+          seq: number;
           last_created_at: string | null;
           created_by: string | null;
           created_at: string;
@@ -252,6 +255,7 @@ export type Database = {
           notify?: boolean;
           active?: boolean;
           next_period_start: string;
+          seq?: number;
           last_created_at?: string | null;
           created_by?: string | null;
           created_at?: string;

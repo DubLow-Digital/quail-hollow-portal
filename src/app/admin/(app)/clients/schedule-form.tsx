@@ -10,6 +10,7 @@ import {
   describeFrequency,
   describeSend,
   DUE_CHOICES,
+  lowestFreeNumber,
   restartPeriod,
   ruleProblems,
   SEND_CHOICES,
@@ -31,6 +32,8 @@ export interface RepeatableType {
 export interface ScheduleInitial {
   id: string;
   documentTypeId: string;
+  /** Its number among this account's repeating requests for the same document. */
+  seq: number;
   frequency: Frequency;
   startDate: string;
   dayA: number | null;
@@ -63,12 +66,15 @@ export function ScheduleForm({
   today,
   action,
   initial,
+  numbersInUse = {},
 }: {
   clientId: string;
   types: RepeatableType[];
   today: string;
   action: (prev: ActionState, form: FormData) => Promise<ActionState>;
   initial?: ScheduleInitial;
+  /** For each document, the numbers of this account's other repeating requests for it. */
+  numbersInUse?: Record<string, number[]>;
 }) {
   const [state, formAction] = useActionState(action, { ok: false });
   const errors = state.fieldErrors ?? {};
@@ -101,6 +107,17 @@ export function ScheduleForm({
     : upcoming(rule, restartPeriod(rule, today, initial?.lastPeriodEnd ?? null).start, 3);
 
   const weekly = frequency === 'weekly' || frequency === 'biweekly';
+
+  // Several for the same document are numbered: "Payroll Form 1", "Payroll Form 2".
+  const others = (typeId && numbersInUse[typeId]) || [];
+  const keepsNumber = initial?.documentTypeId === typeId;
+  const number = keepsNumber ? initial!.seq : lowestFreeNumber(others);
+  const numberNote =
+    type && others.length && number
+      ? `${type.name} repeats more than once for this account, so each is numbered. This one ${
+          keepsNumber ? 'is' : 'will be'
+        } ${type.name} ${number}.`
+      : null;
 
   return (
     <form action={formAction} className="space-y-4" noValidate>
@@ -265,6 +282,9 @@ export function ScheduleForm({
         ) : null}
       </div>
       {type?.problem ? <p className="text-sm text-red-700">{type.problem}</p> : null}
+      {numberNote && !type?.problem ? (
+        <p className="text-sm text-neutral-700">{numberNote}</p>
+      ) : null}
 
       <Field
         label="Note to client (optional)"

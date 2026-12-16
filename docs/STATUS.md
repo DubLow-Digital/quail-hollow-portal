@@ -62,11 +62,20 @@ on two start days, or monthly on a start day) for one client or business. A dail
 job (`/api/cron/recurring-requests`, 11:00 UTC, Bearer `CRON_SECRET`) creates each period's
 request on its send date (period start or end plus an offset), with its own due date, at most
 one per schedule and period (unique index), catching up at most 6 missed periods, and emails
-the client once per run. The `{year}` folder and tax year come from the period's end; the
-default naming rule adds `[_{Period}]`. Starting, changing or resuming never backfills or
-repeats covered days. Forms that need office rows each time cannot repeat. Admin card on the
-client and business page with a live preview. Before merging, run
-`supabase/update-2026-12-16-recurring-requests.sql` and set `CRON_SECRET` in Vercel.
+the client once per run. The `{year}` folder and tax year come from the period's end. An
+account may repeat the same document more than once: schedules are numbered per account and
+document (`seq`, lowest free number), and their requests carry the number (`series`, set only
+when there are several) for titles, emails and file names ("Payroll Form 2", `PayrollForm2`).
+Starting, changing or resuming never backfills or repeats covered days. Forms that need office
+rows each time cannot repeat. Admin card on the client and business page with a live preview.
+Short file names for Windows (OneDrive's 260-character path limit): the default naming rule is
+now `{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{PeriodOrDate}.{ext}`, where
+`{PeriodOrDate}` is the period written short (`2026-12-01to15`, `2026-12`) or else the upload
+date; names are capped at 80 characters and at 140 for folder plus name below the client root
+(`filenameBudget`), shortening name parts a word at a time; `upload.long_path` is logged
+(length only) when a path still runs over. Before merging, run
+`supabase/update-2026-12-16-recurring-requests.sql` (safe to run again if an earlier copy was
+run) and set `CRON_SECRET` in Vercel.
 
 ### Tests
 
@@ -100,7 +109,8 @@ and Supabase already sends sign-in codes through Resend).
 Still to do:
 
 - **Before merging repeating requests (#15):** run
-  `supabase/update-2026-12-16-recurring-requests.sql` once in the Supabase SQL editor, and add
+  `supabase/update-2026-12-16-recurring-requests.sql` in the Supabase SQL editor (run the
+  latest copy even if an earlier one was already run; it is safe to run again), and add
   `CRON_SECRET` (at least 16 characters, `openssl rand -hex 32`) to the portal's Vercel
   production settings. Vercel Cron calls the job only on production deployments.
 

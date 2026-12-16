@@ -41,7 +41,7 @@ export default async function RequestPage({
   const { data: req } = await supabase
     .from('document_requests')
     .select(
-      'id, client_id, status, tax_year, period_start, period_end, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
+      'id, client_id, status, tax_year, period_start, period_end, series, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
     )
     .eq('id', id)
     .maybeSingle();

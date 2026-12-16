@@ -366,9 +366,22 @@ export const SEND_CHOICES: { value: string; anchor: SendAnchor; offset: number; 
     };
   });
 
-/** Filename part for a period: "2026-12-01-to-2026-12-15". */
+/**
+ * A period written short for file names, so paths stay within Windows' limit:
+ * "2026-12" (a whole calendar month), "2026-12-01to15" (within a month),
+ * "2026-11-16to12-15" (across months), "2026-12-28to2027-01-03" (across years), or
+ * "2026-12-07" for a single day. Each starts with the first date, so files sort in order.
+ */
 export function periodFilenamePart(start: string, end: string): string {
-  return `${start}-to-${end}`;
+  if (start === end) return start;
+  const s = parts(start);
+  const e = parts(end);
+  if (s.y === e.y && s.m === e.m) {
+    if (s.d === 1 && e.d === lastDayOfMonth(end)) return start.slice(0, 7);
+    return `${start}to${end.slice(8)}`;
+  }
+  if (s.y === e.y) return `${start}to${end.slice(5)}`;
+  return `${start}to${end}`;
 }
 
 /** Due-date choices: days after the request goes out (null for none). */
@@ -394,3 +407,16 @@ export const DUE_CHOICES: { value: string; days: number | null; label: string }[
         ? 'The day it goes out'
         : `${n} day${n === 1 ? '' : 's'} after it goes out`,
 }));
+
+/** Highest number for repeating requests of one document on one account. */
+export const MAX_SERIES = 99;
+
+/**
+ * The number a new repeating request takes when its account already has some for the same
+ * document: the lowest one free (1, 2, ...), or null when all are taken.
+ */
+export function lowestFreeNumber(taken: readonly number[]): number | null {
+  const used = new Set(taken);
+  for (let n = 1; n <= MAX_SERIES; n++) if (!used.has(n)) return n;
+  return null;
+}

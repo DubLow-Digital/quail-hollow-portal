@@ -1205,13 +1205,14 @@ grant select (kind, business_name) on public.clients to authenticated;
 -- 1. request_schedules: one row per repeating request the office sets up for one account
 --    (a person's household or a business), each with its own timing. Only the server
 --    (service role) reads or writes it. Clients never see schedules, only the requests they
---    produce.
+--    produce. An account may have several for the same document; they are numbered (seq).
 -- 2. document_requests gains the period a repeating request covers (period_start,
---    period_end) and the schedule that made it. There is one request per schedule and
---    period, so the daily job can safely run twice.
--- 3. Document types still on the original default file name also get the period
---    ([_{Period}]). That part is left out for requests without a period, so their file
---    names do not change.
+--    period_end), its number when the account has several (series), and the schedule that
+--    made it. There is one request per schedule and period, so the daily job can safely run
+--    twice.
+-- 3. Short file names: document types on a default file name move to one that names a
+--    repeating request by its period instead of the day it was sent. Other requests keep
+--    the same names as before.
 --
 -- Safe to run more than once.
 
@@ -1298,6 +1299,28 @@ alter table public.request_schedules enable row level security;
 revoke all on public.request_schedules from anon, authenticated;
 grant all on public.request_schedules to service_role;
 
+-- Several repeating requests for the same document on one account are numbered
+-- ("Payroll Form 1", "Payroll Form 2"). A new one takes the lowest number that is free.
+alter table public.request_schedules add column if not exists seq smallint not null default 1;
+
+alter table public.request_schedules drop constraint if exists request_schedules_seq_check;
+alter table public.request_schedules
+  add constraint request_schedules_seq_check check (seq between 1 and 99);
+
+-- Schedules set up before numbering all have 1: number them in the order they were made.
+update public.request_schedules s
+set seq = numbered.n
+from (
+  select id,
+         row_number() over (partition by client_id, document_type_id order by created_at, id) as n,
+         count(*) over (partition by client_id, document_type_id, seq) as same
+  from public.request_schedules
+) numbered
+where numbered.id = s.id and numbered.same > 1 and s.seq <> numbered.n;
+
+create unique index if not exists request_schedules_number
+  on public.request_schedules (client_id, document_type_id, seq);
+
 -- ---------------------------------------------------------------------------
 -- document_requests: the period a repeating request covers
 -- ---------------------------------------------------------------------------
@@ -1319,16 +1342,30 @@ alter table public.document_requests
 create unique index if not exists document_requests_schedule_period
   on public.document_requests (schedule_id, period_start);
 
--- Clients see which period a request is for, never the schedule.
-grant select (period_start, period_end) on public.document_requests to authenticated;
+-- Which numbered repeating request this is, when the account has more than one for the
+-- same document ("Payroll Form 2"); null otherwise.
+alter table public.document_requests add column if not exists series smallint;
+
+alter table public.document_requests drop constraint if exists document_requests_series_check;
+alter table public.document_requests
+  add constraint document_requests_series_check check (series is null or series between 1 and 99);
+
+-- Clients see which period (and number) a request is for, never the schedule.
+grant select (period_start, period_end, series) on public.document_requests to authenticated;
 
 -- ---------------------------------------------------------------------------
--- File names: the default includes the period when there is one
+-- File names: short, so paths still open on Windows through OneDrive. A repeating request
+-- is named for its period instead of the day it was sent (JSmith_PayrollForm_2026-12-01to15
+-- .pdf); others keep the day it was sent (JSmith_W2_2025_2026-11-12.pdf).
 -- ---------------------------------------------------------------------------
 alter table public.document_types
   alter column naming_template
-  set default '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}';
+  set default '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{PeriodOrDate}.{ext}';
 
+-- Types still on an earlier default move to the new one; templates set by hand stay.
 update public.document_types
-set naming_template = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}'
-where naming_template = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{YYYY-MM-DD}.{ext}';
+set naming_template = '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{PeriodOrDate}.{ext}'
+where naming_template in (
+  '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}]_{YYYY-MM-DD}.{ext}',
+  '{FirstInitial}{LastName}_{DocSlug}[_{TaxYear}][_{Period}]_{YYYY-MM-DD}.{ext}'
+);

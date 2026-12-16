@@ -29,6 +29,7 @@ const ALLOWED_KEYS = new Set([
   'step',
   'captureMethod',
   'folderDepth',
+  'pathLength',
   'scheduleId',
   'due',
   'created',

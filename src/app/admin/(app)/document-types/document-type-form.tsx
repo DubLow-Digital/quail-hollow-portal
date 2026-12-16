@@ -71,7 +71,7 @@ export function DocumentTypeForm({
   }, [template, slug, requiresYear]);
   // A repeating request also has a period (for example the 1st to the 15th).
   const repeatingPreview = useMemo(() => {
-    if (!template.includes('{Period}')) return null;
+    if (!template.includes('{Period}') && !template.includes('{PeriodOrDate}')) return null;
     try {
       return buildFilename(template, {
         firstName: 'Jane',
@@ -168,10 +168,12 @@ export function DocumentTypeForm({
           <>
             Tokens:{' '}
             {
-              '{FirstInitial} {FirstName} {LastName} {DocSlug} {TaxYear} {Business} {Period} {YYYY-MM-DD}'
+              '{FirstInitial} {FirstName} {LastName} {DocSlug} {TaxYear} {Business} {PeriodOrDate} {Period} {YYYY-MM-DD}'
             }
-            . {'{Period}'} is the period of a repeating request. Wrap optional parts in [ ]. Must
-            end with .{'{ext}'}. Example: <code className="font-mono">{preview}</code>
+            . {'{PeriodOrDate}'} is the period a repeating request covers (2026-12-01to15, or
+            2026-12 for a whole month), otherwise the day the file was sent. Wrap optional parts in
+            [ ]. Must end with .{'{ext}'}. Names are kept short for Windows: long names are
+            shortened to fit the folder. Example: <code className="font-mono">{preview}</code>
             {repeatingPreview ? (
               <>
                 {' '}

@@ -26,6 +26,8 @@ export interface ChecklistRequest {
   tax_year: number | null;
   period_start?: string | null;
   period_end?: string | null;
+  /** Its number when the account repeats the same document more than once. */
+  series?: number | null;
   business_name: string | null;
   redo_note: string | null;
   due_date: string | null;

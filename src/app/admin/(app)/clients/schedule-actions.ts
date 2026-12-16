@@ -11,6 +11,7 @@ import { repeatProblem, ruleFromRow } from '@/lib/recurring/run';
 import {
   DUE_CHOICES,
   FREQUENCIES,
+  lowestFreeNumber,
   occurrence,
   periodContaining,
   restartPeriod,
@@ -115,7 +116,7 @@ export async function saveScheduleAction(_prev: ActionState, form: FormData): Pr
     ? await db
         .from('request_schedules')
         .select(
-          'id, client_id, frequency, start_date, day_a, day_b, send_anchor, send_offset_days, due_days, active, next_period_start',
+          'id, client_id, document_type_id, seq, frequency, start_date, day_a, day_b, send_anchor, send_offset_days, due_days, active, next_period_start',
         )
         .eq('id', input.schedule_id)
         .maybeSingle()
@@ -123,23 +124,23 @@ export async function saveScheduleAction(_prev: ActionState, form: FormData): Pr
   if (input.schedule_id && (!existing || existing.client_id !== client.id))
     return { ok: false, message: 'That repeating request no longer exists.' };
 
-  // One active schedule per document (and business) on an account.
-  const { data: twins } = await db
+  // An account may repeat the same document more than once (two payroll forms, say). Each
+  // has its own number, shown when there are several: "Payroll Form 1", "Payroll Form 2".
+  const { data: siblingRows } = await db
     .from('request_schedules')
-    .select('id, business_name')
+    .select('id, seq')
     .eq('client_id', client.id)
-    .eq('document_type_id', type.id)
-    .eq('active', true);
-  const twin = (twins ?? []).find(
-    (t) => t.id !== input.schedule_id && (t.business_name ?? '') === (businessName ?? ''),
-  );
-  if (twin)
-    return {
-      ok: false,
-      fieldErrors: {
-        document_type_id: `${type.name} already repeats for this account. Change that one instead.`,
-      },
-    };
+    .eq('document_type_id', type.id);
+  const siblings = (siblingRows ?? []).filter((t) => t.id !== input.schedule_id);
+  let seq = existing && existing.document_type_id === type.id ? existing.seq : null;
+  if (seq === null) {
+    seq = lowestFreeNumber(siblings.map((t) => t.seq));
+    if (seq === null)
+      return {
+        ok: false,
+        fieldErrors: { document_type_id: `${type.name} already repeats too many times here.` },
+      };
+  }
 
   const today = firmDateStamp(new Date());
   const timingChanged = !existing || JSON.stringify(ruleFromRow(existing)) !== JSON.stringify(rule);
@@ -164,12 +165,21 @@ export async function saveScheduleAction(_prev: ActionState, form: FormData): Pr
     note_to_client: input.note_to_client || null,
     notify: input.notify,
     next_period_start: nextStart,
+    seq,
   };
 
+  // Two people adding one at the same moment could pick the same number.
+  const saveError = (code: string | undefined): ActionState => ({
+    ok: false,
+    message:
+      code === '23505'
+        ? 'Someone just added another one for this document. Please try again.'
+        : 'Could not save. Please try again.',
+  });
   let scheduleId: string;
   if (existing) {
     const { error } = await db.from('request_schedules').update(row).eq('id', existing.id);
-    if (error) return { ok: false, message: 'Could not save. Please try again.' };
+    if (error) return saveError(error.code);
     scheduleId = existing.id;
   } else {
     const { data: created, error } = await db
@@ -177,8 +187,21 @@ export async function saveScheduleAction(_prev: ActionState, form: FormData): Pr
       .insert({ ...row, created_by: admin.aid })
       .select('id')
       .single();
-    if (error || !created) return { ok: false, message: 'Could not save. Please try again.' };
+    if (error || !created) return saveError(error?.code);
     scheduleId = created.id;
+  }
+
+  // Now numbered: the others' open requests take their numbers too, so the checklist reads
+  // "Payroll Form 1" and "Payroll Form 2". Requests already sent in keep their names.
+  if (siblings.length) {
+    for (const sibling of siblings) {
+      await db
+        .from('document_requests')
+        .update({ series: sibling.seq })
+        .eq('schedule_id', sibling.id)
+        .is('series', null)
+        .in('status', ['requested', 'redo']);
+    }
   }
 
   await audit({
@@ -187,17 +210,18 @@ export async function saveScheduleAction(_prev: ActionState, form: FormData): Pr
     action: existing ? 'schedule.updated' : 'schedule.created',
     targetType: 'schedule',
     targetId: scheduleId,
-    metadata: { client_id: client.id, frequency: rule.frequency },
+    metadata: { client_id: client.id, frequency: rule.frequency, number: seq },
     meta: await requestMeta(),
   });
   revalidatePath(`/admin/clients/${client.id}`);
 
   const paused = existing && !existing.active;
+  const saved = siblings.length ? `Saved as ${type.name} ${seq}.` : 'Saved.';
   return {
     ok: true,
     message: paused
-      ? 'Saved. This repeating request is paused; resume it to start sending again.'
-      : `Saved. The next request goes out ${shortDate(sendDateOf(rule, nextStart))}.`,
+      ? `${saved} This repeating request is paused; resume it to start sending again.`
+      : `${saved} The next request goes out ${shortDate(sendDateOf(rule, nextStart))}.`,
   };
 }
 

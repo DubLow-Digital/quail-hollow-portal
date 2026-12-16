@@ -77,7 +77,13 @@ function respond(q: Query): { data: unknown; error: null } {
 
 const { runRecurringRequests, repeatProblem } = await import('@/lib/recurring/run');
 
-const CLIENT = { status: 'active', kind: 'individual', business_name: null };
+const CLIENT = {
+  status: 'active',
+  kind: 'individual',
+  business_name: null,
+  // The account's repeating requests (just this one unless a test adds more).
+  request_schedules: [{ document_type_id: 'type-1' }],
+};
 const PAYROLL = {
   active: true,
   kind: 'upload',
@@ -91,6 +97,7 @@ function schedule(overrides: Row = {}): Row {
     id: 'sched-1',
     client_id: 'client-1',
     document_type_id: 'type-1',
+    seq: 1,
     frequency: 'semimonthly',
     start_date: '2026-12-01',
     day_a: 1,
@@ -139,6 +146,8 @@ describe('runRecurringRequests', () => {
         business_name: null,
         note_to_client: 'Thanks, Morgan!',
         requested_by: null,
+        // The only repeating payroll form on the account: no number.
+        series: null,
       }),
     ]);
     // Moved to the next period, only if nobody else moved it first.
@@ -237,6 +246,28 @@ describe('runRecurringRequests', () => {
     ];
     await runRecurringRequests(at('2026-12-15'));
     expect(state.inserted[0]).toMatchObject({ business_name: 'Sample Farms LLC' });
+  });
+
+  it('numbers requests when the account repeats the same document more than once', async () => {
+    const twoPayrolls = {
+      ...CLIENT,
+      request_schedules: [
+        { document_type_id: 'type-1' },
+        { document_type_id: 'type-1' },
+        { document_type_id: 'type-2' },
+      ],
+    };
+    state.schedules = [
+      schedule({ id: 'a', seq: 1, clients: twoPayrolls }),
+      schedule({ id: 'b', seq: 2, clients: twoPayrolls, note_to_client: 'Second crew' }),
+      schedule({ id: 'c', seq: 1, document_type_id: 'type-2', clients: twoPayrolls }),
+    ];
+    await runRecurringRequests(at('2026-12-15'));
+    expect(state.inserted.map((r) => [r.schedule_id, r.series])).toEqual([
+      ['a', 1],
+      ['b', 2],
+      ['c', null],
+    ]);
   });
 
   it('leaves the tax year empty for documents without one', async () => {

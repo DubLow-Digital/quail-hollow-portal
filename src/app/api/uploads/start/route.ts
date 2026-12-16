@@ -11,7 +11,12 @@ import { log } from '@/lib/log';
 import { graphEnv } from '@/lib/env';
 import { ensureSharePointLocation } from '@/lib/graph/location';
 import { MAX_PAGE_COUNT, canonicalExtension, checkFileAgainstRules } from '@/lib/files/types';
-import { NamingTemplateError, buildFilename } from '@/lib/naming/filename';
+import {
+  NamingTemplateError,
+  PATH_BUDGET_BELOW_CLIENT_ROOT,
+  buildFilename,
+  filenameBudget,
+} from '@/lib/naming/filename';
 import { FolderPathError, resolveSubfolder } from '@/lib/naming/folders';
 import { createUploadSession, ensureFolderPath } from '@/lib/graph/drive';
 import { GraphError } from '@/lib/graph/client';
@@ -64,7 +69,7 @@ export async function POST(request: NextRequest) {
   const { data: req } = await ctx.supabase
     .from('document_requests')
     .select(
-      'id, client_id, status, document_type_id, tax_year, business_name, period_start, period_end',
+      'id, client_id, status, document_type_id, tax_year, business_name, period_start, period_end, series',
     )
     .eq('id', input.requestId)
     .maybeSingle();
@@ -121,21 +126,33 @@ export async function POST(request: NextRequest) {
     // ends in (December's payroll sent in January still goes in December's year).
     const period =
       req.period_start && req.period_end ? { start: req.period_start, end: req.period_end } : null;
-    filename = buildFilename(type.naming_template, {
-      ...namingNames(client),
-      docSlug: type.slug_for_filename,
-      taxYear: req.tax_year,
-      businessName,
-      period,
-      extension: canonicalExtension(input.mime),
-      date: new Date(),
-    });
     segments = resolveSubfolder(type.target_subfolder, {
       taxYear: req.tax_year,
       businessName,
       accountKind: client.kind,
       now: period ? new Date(`${period.end}T12:00:00Z`) : undefined,
     });
+    // Short enough that the whole path still opens on Windows through OneDrive.
+    const folderPath = [client.sharepoint_folder_path ?? '', ...segments].filter(Boolean).join('/');
+    filename = buildFilename(
+      type.naming_template,
+      {
+        ...namingNames(client),
+        docSlug: type.slug_for_filename,
+        taxYear: req.tax_year,
+        businessName,
+        period,
+        series: req.series,
+        extension: canonicalExtension(input.mime),
+        date: new Date(),
+      },
+      { maxLength: filenameBudget(folderPath) },
+    );
+    const pathLength = folderPath.length + 1 + filename.length;
+    if (pathLength > PATH_BUDGET_BELOW_CLIENT_ROOT) {
+      // Lengths only: never the names or the path.
+      log.warn('upload.long_path', { requestId: req.id, pathLength });
+    }
   } catch (err) {
     if (err instanceof NamingTemplateError || err instanceof FolderPathError) {
       log.error('upload.config_error', { requestId: req.id, reason: err.name });

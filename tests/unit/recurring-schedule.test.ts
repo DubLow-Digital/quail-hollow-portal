@@ -14,6 +14,8 @@ import {
   ordinal,
   periodContaining,
   periodFilenamePart,
+  lowestFreeNumber,
+  MAX_SERIES,
   periodLabel,
   restartPeriod,
   ruleProblems,
@@ -316,7 +318,13 @@ describe('wording', () => {
     );
   });
   it('builds the filename part for a period', () => {
-    expect(periodFilenamePart('2026-12-01', '2026-12-15')).toBe('2026-12-01-to-2026-12-15');
+    expect(periodFilenamePart('2026-12-01', '2026-12-15')).toBe('2026-12-01to15');
+    expect(periodFilenamePart('2026-12-16', '2026-12-31')).toBe('2026-12-16to31');
+    expect(periodFilenamePart('2026-12-01', '2026-12-31')).toBe('2026-12');
+    expect(periodFilenamePart('2026-02-01', '2026-02-28')).toBe('2026-02');
+    expect(periodFilenamePart('2026-11-16', '2026-12-15')).toBe('2026-11-16to12-15');
+    expect(periodFilenamePart('2026-12-28', '2027-01-03')).toBe('2026-12-28to2027-01-03');
+    expect(periodFilenamePart('2026-12-07', '2026-12-07')).toBe('2026-12-07');
   });
 });
 
@@ -382,5 +390,15 @@ describe('DUE_CHOICES', () => {
     expect(DUE_CHOICES[0]).toEqual({ value: '', days: null, label: 'No due date' });
     expect(DUE_CHOICES.find((c) => c.days === 0)?.label).toBe('The day it goes out');
     expect(DUE_CHOICES.find((c) => c.days === 3)?.label).toBe('3 days after it goes out');
+  });
+});
+
+describe('lowestFreeNumber', () => {
+  it('gives the lowest number not taken by the same document on the account', () => {
+    expect(lowestFreeNumber([])).toBe(1);
+    expect(lowestFreeNumber([1])).toBe(2);
+    expect(lowestFreeNumber([2])).toBe(1);
+    expect(lowestFreeNumber([1, 2, 4])).toBe(3);
+    expect(lowestFreeNumber(Array.from({ length: MAX_SERIES }, (_, i) => i + 1))).toBeNull();
   });
 });

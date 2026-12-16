@@ -33,7 +33,7 @@ export default async function ViewAsRequestPage({
   const { data: req } = await db
     .from('document_requests')
     .select(
-      'id, client_id, status, tax_year, period_start, period_end, business_name, note_to_client, redo_note, due_date, form_prefill, document_types(name, description, accepted_mime, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
+      'id, client_id, status, tax_year, period_start, period_end, series, business_name, note_to_client, redo_note, due_date, form_prefill, document_types(name, description, accepted_mime, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
     )
     .eq('id', requestId)
     .in(

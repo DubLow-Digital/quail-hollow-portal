@@ -77,7 +77,7 @@ export async function runRecurringRequests(now = new Date()): Promise<RunSummary
   const { data: schedules, error } = await db
     .from('request_schedules')
     .select(
-      'id, client_id, document_type_id, frequency, start_date, day_a, day_b, send_anchor, send_offset_days, due_days, business_name, note_to_client, notify, next_period_start, clients(status, kind, business_name), document_types(active, kind, form_schema, requires_year, target_subfolder)',
+      'id, client_id, document_type_id, seq, frequency, start_date, day_a, day_b, send_anchor, send_offset_days, due_days, business_name, note_to_client, notify, next_period_start, clients(status, kind, business_name, request_schedules(document_type_id)), document_types(active, kind, form_schema, requires_year, target_subfolder)',
     )
     .eq('active', true)
     .lte('next_period_start', horizon)
@@ -110,6 +110,11 @@ export async function runRecurringRequests(now = new Date()): Promise<RunSummary
             ? client.business_name
             : s.business_name
           : null;
+        // Numbered when the account repeats this document more than once ("Payroll Form 2").
+        const sameDocument = (client.request_schedules ?? []).filter(
+          (x) => x.document_type_id === s.document_type_id,
+        ).length;
+        const series = sameDocument > 1 ? s.seq : null;
         const rows = due.map((o: Occurrence) => ({
           client_id: s.client_id,
           document_type_id: s.document_type_id,
@@ -124,6 +129,7 @@ export async function runRecurringRequests(now = new Date()): Promise<RunSummary
           schedule_id: s.id,
           period_start: o.start,
           period_end: o.end,
+          series,
         }));
         const { data: inserted, error: insertError } = await db
           .from('document_requests')
