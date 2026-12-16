@@ -7,7 +7,7 @@ import { REQUEST_STATUS, formatDate, formatDateTime } from '@/lib/status';
 import { Alert, Badge } from '@/components/ui';
 import { UploadPanel } from '@/components/client/upload-panel';
 import { OFFICE_PHONE, OFFICE_PHONE_HREF } from '@/components/client/brand';
-import { documentLabel } from '@/lib/requests/document-label';
+import { requestTitle } from '@/lib/requests/document-label';
 import { PhoneHandoff } from '@/components/client/phone-handoff';
 import { FormFiller } from '@/components/forms/form-filler';
 import {
@@ -41,7 +41,7 @@ export default async function RequestPage({
   const { data: req } = await supabase
     .from('document_requests')
     .select(
-      'id, client_id, status, tax_year, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
+      'id, client_id, status, tax_year, period_start, period_end, series, business_name, note_to_client, redo_note, due_date, document_types(name, description, accepted_mime, max_mb, requires_front_back, kind, form_schema), uploads(id, final_filename, status, uploaded_at)',
     )
     .eq('id', id)
     .maybeSingle();
@@ -61,7 +61,7 @@ export default async function RequestPage({
   const ready = Boolean(folder?.sharepoint_folder_id);
 
   const type = req.document_types;
-  const title = `${documentLabel(type)}${req.tax_year ? ` (${req.tax_year})` : ''}`;
+  const title = requestTitle(type, req);
   const sent = req.uploads
     .filter((u) => u.status === 'complete')
     .sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''));

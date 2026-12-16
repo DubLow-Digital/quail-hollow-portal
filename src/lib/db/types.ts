@@ -17,6 +17,8 @@ export type ClientUserRole = 'primary' | 'member';
 export type ClientUserStatus = 'invited' | 'active' | 'removed';
 export type SignInMethod = 'google' | 'microsoft' | 'passkey' | 'password';
 export type SyncState = 'off' | 'pending' | 'ok' | 'error';
+export type ScheduleFrequency = 'weekly' | 'biweekly' | 'semimonthly' | 'monthly';
+export type ScheduleSendAnchor = 'start' | 'end';
 
 type Rel<FK extends string, Col extends string, Ref extends string> = {
   foreignKeyName: FK;
@@ -177,6 +179,10 @@ export type Database = {
           reviewed_by: string | null;
           reviewed_at: string | null;
           form_prefill: Json | null;
+          schedule_id: string | null;
+          period_start: string | null;
+          period_end: string | null;
+          series: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -196,6 +202,10 @@ export type Database = {
           reviewed_by?: string | null;
           reviewed_at?: string | null;
           form_prefill?: Json | null;
+          schedule_id?: string | null;
+          period_start?: string | null;
+          period_end?: string | null;
+          series?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -203,6 +213,59 @@ export type Database = {
         Relationships: [
           Rel<'document_requests_client_id_fkey', 'client_id', 'clients'>,
           Rel<'document_requests_document_type_id_fkey', 'document_type_id', 'document_types'>,
+          Rel<'document_requests_schedule_id_fkey', 'schedule_id', 'request_schedules'>,
+        ];
+      };
+      request_schedules: {
+        Row: {
+          id: string;
+          client_id: string;
+          document_type_id: string;
+          frequency: ScheduleFrequency;
+          start_date: string;
+          day_a: number | null;
+          day_b: number | null;
+          send_anchor: ScheduleSendAnchor;
+          send_offset_days: number;
+          due_days: number | null;
+          business_name: string | null;
+          note_to_client: string | null;
+          notify: boolean;
+          active: boolean;
+          next_period_start: string;
+          seq: number;
+          last_created_at: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          client_id: string;
+          document_type_id: string;
+          frequency: ScheduleFrequency;
+          start_date: string;
+          day_a?: number | null;
+          day_b?: number | null;
+          send_anchor?: ScheduleSendAnchor;
+          send_offset_days?: number;
+          due_days?: number | null;
+          business_name?: string | null;
+          note_to_client?: string | null;
+          notify?: boolean;
+          active?: boolean;
+          next_period_start: string;
+          seq?: number;
+          last_created_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['request_schedules']['Insert']>;
+        Relationships: [
+          Rel<'request_schedules_client_id_fkey', 'client_id', 'clients'>,
+          Rel<'request_schedules_document_type_id_fkey', 'document_type_id', 'document_types'>,
+          Rel<'request_schedules_created_by_fkey', 'created_by', 'admins'>,
         ];
       };
       uploads: {

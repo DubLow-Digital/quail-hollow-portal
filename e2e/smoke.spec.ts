@@ -94,6 +94,23 @@ test.describe('route protection', () => {
     expect((await request.get('/api/admin/files/01ABCDEF/download')).status()).toBe(401);
   });
 
+  test('only Vercel Cron can start the repeating-requests job', async ({ request }) => {
+    const path = '/api/cron/recurring-requests';
+    expect((await request.get(path)).status()).toBe(401);
+    expect(
+      (await request.get(path, { headers: { authorization: 'Bearer wrong-secret' } })).status(),
+    ).toBe(401);
+    expect((await request.post(path, { data: {} })).status()).not.toBe(200);
+    // With the right secret it runs; here the database is unreachable, so it fails without
+    // saying why.
+    const res = await request.get(path, {
+      headers: { authorization: 'Bearer e2e-only-cron-secret-0123456789abcdef' },
+    });
+    expect(res.status()).toBe(500);
+    expect(await res.json()).toEqual({ error: 'failed' });
+    expect(res.headers()['cache-control']).toContain('no-store');
+  });
+
   test('the sync endpoint is off until the sync service is configured', async ({ request }) => {
     expect((await request.post('/api/sync/clients', { data: {} })).status()).toBe(404);
   });

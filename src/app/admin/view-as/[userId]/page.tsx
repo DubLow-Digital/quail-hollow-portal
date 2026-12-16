@@ -35,7 +35,7 @@ export default async function ViewAsChecklistPage({
   const { data: requests, error } = await serviceSupabase()
     .from('document_requests')
     .select(
-      'id, client_id, status, tax_year, business_name, redo_note, due_date, status_changed_at, document_types(name, sort_order, requires_front_back, kind)',
+      'id, client_id, status, tax_year, period_start, period_end, series, business_name, redo_note, due_date, status_changed_at, document_types(name, sort_order, requires_front_back, kind)',
     )
     .in(
       'client_id',

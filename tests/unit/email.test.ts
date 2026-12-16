@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   documentsRequestedEmail,
   escapeHtml,
+  itemLabel,
   inviteEmail,
   newUploadEmail,
   redoNeededEmail,
@@ -128,5 +129,40 @@ describe('email header logo', () => {
       if (before === undefined) delete process.env.APP_BASE_URL;
       else process.env.APP_BASE_URL = before;
     }
+  });
+});
+
+describe('requested item wording', () => {
+  it('names the period and its own due date for repeating requests', () => {
+    expect(
+      itemLabel({
+        name: 'Payroll Form',
+        taxYear: 2026,
+        period: 'Dec 1 – 15, 2026',
+        due: 'Dec 18, 2026',
+      }),
+    ).toBe('Payroll Form, Dec 1 – 15, 2026 (due Dec 18, 2026)');
+    expect(
+      itemLabel({
+        name: 'Payroll Form',
+        businessName: 'Sample Farms LLC',
+        period: 'December 2026',
+      }),
+    ).toBe('Payroll Form for Sample Farms LLC, December 2026');
+  });
+
+  it('is unchanged for one-off requests', () => {
+    expect(itemLabel({ name: 'W-2', taxYear: 2025 })).toBe('W-2 (2025)');
+    expect(itemLabel({ name: 'EIN Letter', businessName: 'Acme' })).toBe('EIN Letter for Acme');
+  });
+
+  it('puts repeating items in the email', () => {
+    const email = documentsRequestedEmail({
+      firstName: 'Morgan',
+      items: [{ name: 'Payroll Form', period: 'Dec 1 – 15, 2026', due: 'Dec 18, 2026' }],
+      portalUrl,
+    });
+    expect(email.text).toContain('- Payroll Form, Dec 1 – 15, 2026 (due Dec 18, 2026)');
+    expect(email.html).toContain('Payroll Form, Dec 1 – 15, 2026 (due Dec 18, 2026)');
   });
 });

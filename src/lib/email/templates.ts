@@ -55,13 +55,20 @@ export interface RequestedItem {
   name: string;
   taxYear?: number | null;
   businessName?: string | null;
+  /** A repeating request's period, already worded ("Dec 1 – 15, 2026"). */
+  period?: string | null;
+  /** This item's own due date, already worded (repeating requests). */
+  due?: string | null;
 }
 
-function itemLabel(item: RequestedItem): string {
-  const parts = [item.name];
-  if (item.taxYear) parts.push(`(${item.taxYear})`);
-  if (item.businessName) parts.push(`for ${item.businessName}`);
-  return parts.join(' ');
+export function itemLabel(item: RequestedItem): string {
+  let label = item.name;
+  // The period already says the year.
+  if (item.taxYear && !item.period) label += ` (${item.taxYear})`;
+  if (item.businessName) label += ` for ${item.businessName}`;
+  if (item.period) label += `, ${item.period}`;
+  if (item.due) label += ` (due ${item.due})`;
+  return label;
 }
 
 export function documentsRequestedEmail(input: {
