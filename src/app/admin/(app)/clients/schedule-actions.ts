@@ -194,11 +194,11 @@ export async function saveScheduleAction(_prev: ActionState, form: FormData): Pr
   // Now numbered: the others' open requests take their numbers too, so the checklist reads
   // "Payroll Form 1" and "Payroll Form 2". Requests already sent in keep their names.
   if (siblings.length) {
-    for (const sibling of siblings) {
+    for (const numbered of [...siblings, { id: scheduleId, seq }]) {
       await db
         .from('document_requests')
-        .update({ series: sibling.seq })
-        .eq('schedule_id', sibling.id)
+        .update({ series: numbered.seq })
+        .eq('schedule_id', numbered.id)
         .is('series', null)
         .in('status', ['requested', 'redo']);
     }
