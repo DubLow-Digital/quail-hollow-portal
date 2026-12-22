@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ActionState } from '@/lib/actions';
 import { ActionButtonForm } from '@/components/action-forms';
+import { EditNameForm } from '@/components/people/edit-name-form';
 import { Badge } from '@/components/ui';
 import { formatDateTime } from '@/lib/status';
 
@@ -38,7 +39,13 @@ export function PeopleList({
 }: {
   people: PersonRow[];
   selfId?: string | null;
-  actions: { invite: Action; remove: Action; reset?: Action; makePrimary?: Action };
+  actions: {
+    invite: Action;
+    remove: Action;
+    reset?: Action;
+    makePrimary?: Action;
+    rename?: Action;
+  };
   /** Extra fields sent with every action, such as the account. */
   hidden?: Record<string, string>;
   /** Show the admin's read-only "View as" link for each person. */
@@ -111,6 +118,16 @@ export function PeopleList({
                 />
               ) : null}
             </div>
+            {actions.rename ? (
+              <EditNameForm
+                action={actions.rename}
+                hidden={{ ...hidden, user_id: p.id }}
+                id={p.id}
+                name={name}
+                firstName={p.first_name}
+                lastName={p.last_name}
+              />
+            ) : null}
           </li>
         );
       })}

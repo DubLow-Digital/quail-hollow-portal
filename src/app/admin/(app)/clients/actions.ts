@@ -8,7 +8,12 @@ import { requireAdmin } from '@/lib/auth/admin';
 import { audit } from '@/lib/audit';
 import { invalid, str, strs, UUID_RE, type ActionState } from '@/lib/actions';
 import { updateAuthEmail } from '@/lib/clients/auth-user';
-import { addApprovedUser, setClientSignInBlocked } from '@/lib/clients/manage-users';
+import { accountName } from '@/lib/clients/accounts';
+import {
+  addApprovedUser,
+  followProfileName,
+  setClientSignInBlocked,
+} from '@/lib/clients/manage-users';
 import {
   FolderLinkError,
   createBusinessFolder,
@@ -118,7 +123,7 @@ export async function updateClientAction(_prev: ActionState, form: FormData): Pr
 
   const { data: current } = await db
     .from('clients')
-    .select('id, email, kind')
+    .select('id, email, kind, first_name, last_name')
     .eq('id', clientId)
     .maybeSingle();
   if (!current || current.kind !== 'individual') return { ok: false, message: 'Unknown client.' };
@@ -174,6 +179,12 @@ export async function updateClientAction(_prev: ActionState, form: FormData): Pr
 
   const { error } = await db.from('clients').update(parsed.data).eq('id', clientId);
   if (error) return { ok: false, message: 'Could not save changes. Please try again.' };
+  // Without this, People who can sign in keeps showing the old name.
+  const renamed =
+    parsed.data.first_name !== current.first_name || parsed.data.last_name !== current.last_name;
+  const followed = renamed
+    ? await followProfileName(parsed.data.email, current, parsed.data)
+    : true;
 
   await audit({
     actorType: 'admin',
@@ -186,7 +197,13 @@ export async function updateClientAction(_prev: ActionState, form: FormData): Pr
   });
   after(() => pushClient(clientId, admin.aid));
   revalidatePath(`/admin/clients/${clientId}`);
-  return { ok: true, message: 'Saved.' };
+  return followed
+    ? { ok: true, message: 'Saved.' }
+    : {
+        ok: false,
+        message:
+          'The profile is saved, but the name under People who can sign in is not. Use Edit name there.',
+      };
 }
 
 export async function setArchivedAction(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -253,12 +270,17 @@ export async function linkFolderAction(_prev: ActionState, form: FormData): Prom
 
   const { data: taken } = await db
     .from('clients')
-    .select('id')
+    .select('id, kind, first_name, last_name, business_name, status')
     .eq('sharepoint_folder_id', folderId)
     .neq('id', clientId)
     .maybeSingle();
-  if (taken)
-    return { ok: false, message: 'That folder is already linked to another client or business.' };
+  if (taken) {
+    const holder = `${accountName(taken)}${taken.status === 'archived' ? ' (archived)' : ''}`;
+    return {
+      ok: false,
+      message: `That folder is already linked to ${holder}. Each folder belongs to one account. If people share it, add them under People who can sign in on ${holder}. If it is linked there by mistake, unlink it there first.`,
+    };
+  }
 
   let folder;
   try {

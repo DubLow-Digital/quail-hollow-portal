@@ -23,6 +23,9 @@ export const personSchema = z.object({
 });
 export type PersonInput = z.infer<typeof personSchema>;
 
+export const personNameSchema = personSchema.pick({ first_name: true, last_name: true });
+export type PersonName = z.infer<typeof personNameSchema>;
+
 export type ManageResult =
   | { ok: true; userId: string }
   | { ok: false; reason: 'email_taken' | 'not_found' | 'is_primary' | 'failed' };
@@ -193,6 +196,42 @@ export async function resetApprovedUserSignIn(userId: string): Promise<ManageRes
     .eq('email', user.email)
     .neq('status', 'removed');
   return error ? { ok: false, reason: 'failed' } : { ok: true, userId };
+}
+
+/**
+ * Corrects a person's name. It belongs to the person, so every account they can see gets it.
+ * Their email, sign-in, role and access stay as they are.
+ */
+export async function renameApprovedUser(userId: string, name: PersonName): Promise<ManageResult> {
+  const user = await getApprovedUser(userId);
+  if (!user) return { ok: false, reason: 'not_found' };
+  const { error } = await serviceSupabase()
+    .from('client_users')
+    .update({ first_name: name.first_name, last_name: name.last_name })
+    .eq('email', user.email)
+    .neq('status', 'removed');
+  return error ? { ok: false, reason: 'failed' } : { ok: true, userId };
+}
+
+/**
+ * After a client's profile name changes: the person who signs in with the client's email gets
+ * the new name too, but only where they still had the old one. Someone named differently from
+ * the profile (say, one spouse on a joint record) keeps their own name.
+ */
+export async function followProfileName(
+  email: string,
+  from: PersonName,
+  to: PersonName,
+): Promise<boolean> {
+  const { error } = await serviceSupabase()
+    .from('client_users')
+    .update({ first_name: to.first_name, last_name: to.last_name })
+    .eq('email', email)
+    .eq('first_name', from.first_name)
+    .eq('last_name', from.last_name)
+    .neq('status', 'removed');
+  if (error) log.error('client_user.rename_failed', { reason: error.code });
+  return !error;
 }
 
 /** Makes this approved user the client's main contact (the previous one becomes a member). */

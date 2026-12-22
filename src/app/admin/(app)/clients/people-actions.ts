@@ -11,8 +11,10 @@ import {
   addApprovedUser,
   getApprovedUser,
   makePrimary,
+  personNameSchema,
   personSchema,
   removeApprovedUser,
+  renameApprovedUser,
   resetApprovedUserSignIn,
 } from '@/lib/clients/manage-users';
 import { notifyInvite } from '@/lib/requests/notify';
@@ -114,6 +116,28 @@ export async function resetPersonAction(_prev: ActionState, form: FormData): Pro
     ok: true,
     message: 'Sign-in reset. They are signed out everywhere and set up again with an emailed code.',
   };
+}
+
+export async function renamePersonAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const { admin, user } = await forUser(form);
+  if (!user) return { ok: false, message: MANAGE_ERRORS.not_found };
+  const parsed = personNameSchema.safeParse({
+    first_name: str(form, 'first_name'),
+    last_name: str(form, 'last_name'),
+  });
+  if (!parsed.success) return invalid(parsed.error);
+  const result = await renameApprovedUser(user.id, parsed.data);
+  if (!result.ok) return { ok: false, message: MANAGE_ERRORS[result.reason] };
+  await audit({
+    actorType: 'admin',
+    actorId: admin.aid,
+    action: 'client_user.renamed',
+    targetType: 'client_user',
+    targetId: user.id,
+    meta: await requestMeta(),
+  });
+  revalidatePath('/admin/clients/[id]', 'page');
+  return { ok: true, message: 'Name saved.' };
 }
 
 export async function makePrimaryAction(_prev: ActionState, form: FormData): Promise<ActionState> {

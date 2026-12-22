@@ -29,6 +29,7 @@ import {
   invitePersonAction,
   makePrimaryAction,
   removePersonAction,
+  renamePersonAction,
   resetPersonAction,
 } from '../people-actions';
 import { syncClientAction } from '../sync-actions';
@@ -517,6 +518,7 @@ export default async function ClientDetailPage({
                 remove: removePersonAction,
                 reset: resetPersonAction,
                 makePrimary: makePrimaryAction,
+                rename: renamePersonAction,
               }}
             />
           ) : (
