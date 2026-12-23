@@ -133,6 +133,24 @@ describe('business files', () => {
       }),
     ).toEqual(['Businesses', 'Sandbar Outfitters LLC', '2025']);
   });
+
+  it('files business bank statements in the business folder by year, never Individual', () => {
+    const template = 'Businesses/{business}/Bank Statements/{year}';
+    expect(
+      resolveSubfolder(template, {
+        taxYear: 2025,
+        accountKind: 'business',
+        businessName: 'Sandbar Outfitters LLC',
+      }),
+    ).toEqual(['Bank Statements', '2025']);
+    expect(
+      resolveSubfolder(template, {
+        taxYear: 2025,
+        accountKind: 'individual',
+        businessName: 'Sandbar Outfitters LLC',
+      }),
+    ).toEqual(['Businesses', 'Sandbar Outfitters LLC', 'Bank Statements', '2025']);
+  });
 });
 
 describe('one sign-in across accounts', () => {
