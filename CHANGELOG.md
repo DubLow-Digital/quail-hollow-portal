@@ -12,6 +12,23 @@ effect (for example a typo in a comment) can carry the `no-changelog` label inst
 Operations entries record setup changes outside the code (Vercel settings, Supabase, Microsoft
 Entra) by name only, never their values.
 
+## 2026-12-23
+
+### Fixed
+
+- **Business bank statements go to the business's folder.** Bank statements used to go to the
+  person's Individual/Income Documents folder, even when they were for a business. There is now a
+  separate **Business Bank Statement** document type that files under Businesses/{business}/Bank
+  Statements/{year}; on a business account, that is Bank Statements/{year} inside the business's
+  own folder. The old type is now called **Personal Bank Statement** and still files where it did.
+  The "New business client" bundle asks for business statements. Business accounts' open and
+  repeating bank statement requests move to the new type. Requests already sent and files
+  already in SharePoint are not moved. [#17](https://github.com/DubLow-Digital/quail-hollow-portal/pull/17)
+
+### Operations
+
+- Supabase: run `supabase/update-2026-12-23-business-bank-statements.sql` once in the SQL editor. [#17](https://github.com/DubLow-Digital/quail-hollow-portal/pull/17)
+
 ## 2026-12-22
 
 ### Added
