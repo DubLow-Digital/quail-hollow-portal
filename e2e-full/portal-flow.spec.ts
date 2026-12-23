@@ -45,7 +45,7 @@ const TODD_PASSWORD = `blue heron porch light ${RUN}`;
 const TODD_NEW_PASSWORD = `${TODD_PASSWORD} again`;
 const WORK_TENANT = '11111111-2222-4333-8444-555555555555';
 const DL = "Driver's License";
-const BANK = 'Bank Statement';
+const BANK = 'Personal Bank Statement';
 
 let admin: Page;
 let todd: Page;
