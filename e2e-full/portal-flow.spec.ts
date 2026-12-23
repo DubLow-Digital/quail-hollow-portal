@@ -1196,6 +1196,54 @@ test('unticking the partner in who sees what ends their access', async () => {
   expect(toddRows).toHaveLength(2);
 });
 
+test('a corrected name shows everywhere the person has access, and follows the profile', async () => {
+  const namesOf = async (email: string) =>
+    (
+      await adminRest<{ first_name: string; last_name: string }[]>(
+        `client_users?select=first_name,last_name&email=eq.${encodeURIComponent(email)}&status=neq.removed`,
+      )
+    ).map((r) => `${r.first_name} ${r.last_name}`);
+
+  // Edit name changes the person on both of Todd's accounts, and nothing else about them.
+  await admin.goto(`/admin/clients/${biz.id}`);
+  const person = admin.locator('li', { hasText: TODD.email });
+  await person.getByText('Edit name', { exact: true }).click();
+  await person.getByLabel('First name').fill('Terry');
+  await person.getByLabel('Last name').fill('Tester');
+  await person.getByRole('button', { name: 'Save name' }).click();
+  await expect(person.getByText('Name saved.')).toBeVisible();
+  await expect(person.getByText('Terry Tester', { exact: true })).toBeVisible();
+  await expect(person.getByText('Main contact', { exact: true })).toBeVisible();
+  expect(await namesOf(TODD.email)).toEqual(['Terry Tester', 'Terry Tester']);
+
+  // Changing the name in a client's profile changes the person who signs in with that email.
+  await admin.goto(`/admin/clients/${ids.sam}`);
+  await admin.locator('#first_name').fill('Sidney');
+  await admin.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => namesOf(SAM.email)).toEqual([`Sidney ${SAM.last}`]);
+
+  // Todd's person is now named differently from Todd's profile, so the profile leaves it alone.
+  await admin.goto(`/admin/clients/${ids.todd}`);
+  await admin.locator('#first_name').fill('Theo');
+  await admin.getByRole('button', { name: 'Save changes' }).click();
+  await expect(admin.getByRole('heading', { name: `Theo ${TODD.last}` })).toBeVisible();
+  expect(await namesOf(TODD.email)).toEqual(['Terry Tester', 'Terry Tester']);
+});
+
+test('linking a folder another client has says which client has it', async () => {
+  await admin.goto('/admin/clients/new');
+  await admin.getByLabel('First name', { exact: true }).fill('Casey');
+  await admin.getByLabel('Last name', { exact: true }).fill('Sample');
+  await admin.getByLabel('Email', { exact: true }).fill(`casey.sample.${RUN}@example.com`);
+  await admin.getByRole('button', { name: 'Add client' }).click();
+  await admin.waitForURL(/\?created=1/);
+  await admin.getByRole('button', { name: `${SAM.last}, ${SAM.first}`, exact: true }).click();
+  await admin.getByRole('button', { name: 'Link this folder' }).click();
+  await expect(
+    admin.getByText(`That folder is already linked to Sidney ${SAM.last}.`),
+  ).toBeVisible();
+});
+
 test('no file bytes, sign-in codes or upload links are stored', async () => {
   const tables = [
     'audit_log',

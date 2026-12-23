@@ -12,6 +12,24 @@ effect (for example a typo in a comment) can carry the `no-changelog` label inst
 Operations entries record setup changes outside the code (Vercel settings, Supabase, Microsoft
 Entra) by name only, never their values.
 
+## 2026-12-22
+
+### Added
+
+- **Edit name under People who can sign in.** Aleida can now correct the name of anyone who
+  signs in, including the main contact. The new name shows on every account that person can see.
+  Their email, sign-in and access do not change. [#16](https://github.com/DubLow-Digital/quail-hollow-portal/pull/16)
+
+### Fixed
+
+- **A name changed in a client's profile now reaches the person who signs in.** Before, changing
+  the profile's name and email moved the email but left the old name under People who can sign
+  in, so one person's name could sit next to another person's email. Someone who was given a
+  different name from the profile keeps it. [#16](https://github.com/DubLow-Digital/quail-hollow-portal/pull/16)
+- **Linking a folder that is already in use says who has it.** The message now names the client
+  or business the folder is linked to and what to do: add the person there if they share the
+  folder, or unlink it there first if it was a mistake. [#16](https://github.com/DubLow-Digital/quail-hollow-portal/pull/16)
+
 ## 2026-12-16
 
 ### Added
